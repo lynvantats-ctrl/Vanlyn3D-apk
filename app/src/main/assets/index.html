@@ -1,1 +1,1501 @@
-
+<!DOCTYPE html>
+<html lang="en"><head>
+<script>
+// Native Android save bridge
+(function(){
+  if (window.VanlynAndroid && !window.showSaveFilePicker) {
+    window.showSaveFilePicker = async function(options) {
+      const suggested = (options && options.suggestedName) || 'Vanlyn3D-project.json';
+      return { name: suggested, createWritable: async function() {
+        return { write: async function(blob) {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader(); reader.onload = () => resolve(reader.result);
+            reader.onerror = reject; reader.readAsDataURL(blob);
+          });
+          window.VanlynAndroid.saveFileMime(suggested, dataUrl, 'application/json');
+        }, close: async function() {} };
+      }};
+    };
+  }
+})();
+</script><script>
+// Native Android download shim: <a download> + blob URLs do nothing in WebView.
+(function(){
+  if(!window.VanlynAndroid) return;
+  var blobs={}, orig=URL.createObjectURL.bind(URL);
+  URL.createObjectURL=function(b){var u=orig(b);blobs[u]=b;return u};
+  var click=HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click=function(){
+    if(this.hasAttribute('download') && blobs[this.href]){
+      var b=blobs[this.href], name=this.getAttribute('download')||'Vanlyn3D-file', r=new FileReader();
+      r.onload=function(){window.VanlynAndroid.saveFileMime(name,r.result,b.type||'application/octet-stream')};
+      r.readAsDataURL(b); return;
+    }
+    return click.apply(this,arguments);
+  };
+})();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vanlyn3D modeling</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#14171e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<script>if(location.protocol!=="file:" && location.protocol!=="content:" && "serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
+<style>
+:root{--bg:#eef1f5;--panel:#ffffffee;--fg:#1b2230;--mut:#6b7686;--acc:#2f80ff;--bd:#d5dbe4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161a22;--panel:#232a36ee;--fg:#e8edf5;--mut:#98a3b5;--bd:#37404f}}
+:root[data-theme="dark"]{--bg:#161a22;--panel:#232a36ee;--fg:#e8edf5;--mut:#98a3b5;--bd:#37404f}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px system-ui,-apple-system,Roboto,sans-serif;overflow:hidden;touch-action:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+.bar{position:fixed;left:8px;right:8px;display:flex;gap:6px;background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:6px;backdrop-filter:blur(8px);overflow-x:auto}
+#top{top:calc(env(safe-area-inset-top,0px) + 8px);justify-content:space-between;align-items:center}
+#add{bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--bd);border-radius:10px;padding:9px 12px;white-space:nowrap}
+button:active,button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+b{font-size:15px;padding-left:6px}
+#panel{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 66px);background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:10px;display:none;backdrop-filter:blur(8px);max-height:42vh;overflow-y:auto}
+.row{display:grid;grid-template-columns:54px 1fr 40px;align-items:center;gap:8px;margin:4px 0}
+.row span{color:var(--mut)}.row output{text-align:right;color:var(--mut);font-size:12px}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.acts{display:flex;gap:6px;margin-top:8px}input[type=color]{width:44px;height:36px;border:1px solid var(--bd);border-radius:10px;background:none;padding:2px}
+#hint{position:fixed;top:calc(env(safe-area-inset-top,0px) + 66px);left:0;right:0;text-align:center;color:var(--mut);font-size:12px;pointer-events:none}
+#top button{padding:7px 9px}
+#side{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);right:8px;width:min(270px,72vw);max-height:45vh;overflow:auto;background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:6px;display:none;backdrop-filter:blur(8px);touch-action:pan-y}
+.it{display:flex;align-items:center;gap:4px;padding:5px 6px;border-radius:8px;border:1px solid transparent}
+.it.cur{border-color:var(--acc)}.it.fut{opacity:.4}
+.it .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it button{padding:3px 7px;border:0}
+.it input{flex:1;min-width:0;font:inherit;user-select:text}
+#dpad{position:fixed;left:8px;top:50%;transform:translateY(-50%);display:none;grid-template-columns:repeat(3,42px);gap:4px;background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:6px;backdrop-filter:blur(8px)}
+#dpad button{padding:0;height:42px;font-size:18px}
+/* ---- Pro theme ---- */
+:root{--bg1:#f7f9fc;--bg2:#d9e0ea;--panel:rgba(255,255,255,.84);--fg:#141a26;--mut:#6b7686;--acc:#3b82f6;--acc2:#6366f1;--bd:rgba(20,30,50,.12);--sh:0 8px 28px rgba(20,30,60,.16)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg1:#1d2330;--bg2:#0c0f16;--panel:rgba(30,36,48,.84);--fg:#eaf0fa;--mut:#9aa6ba;--bd:rgba(255,255,255,.1);--sh:0 8px 28px rgba(0,0,0,.55)}}
+:root[data-theme="dark"]{--bg1:#1d2330;--bg2:#0c0f16;--panel:rgba(30,36,48,.84);--fg:#eaf0fa;--mut:#9aa6ba;--bd:rgba(255,255,255,.1);--sh:0 8px 28px rgba(0,0,0,.55)}
+body{background:radial-gradient(120% 90% at 50% 15%,var(--bg1),var(--bg2));font-family:Inter,system-ui,-apple-system,Roboto,sans-serif}
+.bar,#panel,#side,#dpad{background:var(--panel);border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh);-webkit-backdrop-filter:blur(14px) saturate(1.4);backdrop-filter:blur(14px) saturate(1.4)}
+button{border:0;border-radius:12px;background:rgba(127,140,160,.14);font-weight:500;min-height:38px;transition:background .15s,transform .1s}
+button:active{transform:scale(.96)}
+button:active,button.on{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;box-shadow:0 2px 10px rgba(59,130,246,.4)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;padding-left:4px;white-space:nowrap}
+.brand i{width:22px;height:22px;border-radius:7px;display:block;background:linear-gradient(135deg,var(--acc),var(--acc2));box-shadow:inset 0 0 0 5px rgba(255,255,255,.28)}
+#top{padding:6px 8px;gap:10px}#top button{min-height:34px}
+#add{gap:2px;padding:6px}
+#add button{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;min-width:66px;padding:7px 4px 6px;background:transparent;box-shadow:none;color:var(--fg)}
+#add button:active{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+#add svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ph{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}.ph span{font-weight:700;font-size:15px}.ph small{color:var(--mut);text-transform:uppercase;letter-spacing:.09em;font-size:10px}
+.row{grid-template-columns:56px 1fr 44px}.row span{font-weight:500}
+input[type=range]{-webkit-appearance:none;appearance:none;height:28px;background:transparent}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:rgba(127,140,160,.35)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;border:2px solid var(--acc);margin-top:-9px;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+input[type=color]{border-radius:12px}
+.it.cur{background:rgba(59,130,246,.16)}.it{padding:7px 8px}
+#hint{transition:opacity .6s}
+/* ---- compact icon buttons ---- */
+#add{padding:4px;gap:0}
+#add button{min-width:52px;min-height:0;padding:5px 3px 4px;font-size:10px;gap:2px;border-radius:10px}
+#add svg{width:20px;height:20px}
+#top{padding:4px 6px}
+#top button{min-height:30px;padding:4px 9px;font-size:12px;border-radius:9px}
+.brand{font-size:14px}.brand i{width:18px;height:18px;border-radius:6px}
+.brand svg.mark{width:24px;height:24px;flex:0 0 auto}
+#dpad{grid-template-columns:repeat(3,34px);gap:3px;padding:5px;border-radius:14px}
+#dpad button{height:34px;min-height:0;font-size:15px;border-radius:9px}
+#panel{bottom:calc(env(safe-area-inset-bottom,0px) + 58px)}
+.acts button{min-height:32px;padding:5px 10px;font-size:12px}
+.it button{min-height:0}
+/* ---- keep model visible ---- */
+#panel{max-height:34vh}
+.ph{cursor:pointer}.ph::after{content:"▾";color:var(--mut);margin-left:8px}
+#panel.min .row,#panel.min .acts{display:none}#panel.min .ph{margin-bottom:0}#panel.min .ph::after{content:"▴"}
+.ph span{flex:1}
+/* ---- steppers ---- */
+.row{grid-template-columns:50px 30px 1fr 30px 44px;gap:4px;margin:2px 0}
+.row output{font-size:11px}
+button.st{min-height:28px;height:28px;padding:0;font-size:12px;border-radius:8px}
+/* ---- hide / unhide UI ---- */
+body.noadd #add{display:none}
+body.noadd #panel{bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+body.nopad #dpad{display:none!important}
+body.hideui #top,body.hideui #hint{display:none!important}
+#restore{display:none;position:fixed;right:8px;top:calc(env(safe-area-inset-top,0px) + 8px);min-height:32px;padding:5px 12px;font-size:12px;background:var(--panel);border:1px solid var(--bd);box-shadow:var(--sh);color:var(--fg)}
+body.hideui #restore{display:block}
+#top{right:56px}
+#uiarrow{position:fixed;right:8px;top:calc(env(safe-area-inset-top,0px) + 8px);width:40px;height:40px;min-height:0;padding:0;font-size:16px;border-radius:12px;background:var(--panel);border:1px solid var(--bd);box-shadow:var(--sh);color:var(--fg);z-index:20}
+/* ---- movable toolbars ---- */
+#add,#panel,#dpad,#side{max-width:calc(100vw - 16px)}
+.drag{outline:2px solid var(--acc);opacity:.92;box-shadow:0 12px 36px rgba(0,0,0,.35)!important}
+.acts{flex-wrap:wrap}
+/* ---- vertical toolbar (left, flip to right) ---- */
+#add{left:8px;right:auto;bottom:auto;top:calc(env(safe-area-inset-top,0px) + 56px);flex-direction:column;width:64px;max-height:calc(100vh - 140px);overflow-y:auto;overflow-x:hidden;padding:4px;gap:3px;scrollbar-width:none}
+#add::-webkit-scrollbar{display:none}
+#add.r{left:auto;right:8px}
+#add button{min-width:0;width:100%;flex:none;white-space:normal;text-align:center;line-height:1.1;font-size:9.5px;padding:6px 2px 5px}
+#add button#flip{min-height:26px;padding:2px;font-size:15px;line-height:1}
+#panel{left:78px;bottom:calc(env(safe-area-inset-bottom,0px) + 8px)}
+body.tr #panel{left:8px;right:78px}
+body.noadd #panel,body.noadd.tr #panel{left:8px;right:8px}
+#dpad{left:auto;right:8px}
+body.tr #dpad{right:auto;left:8px}
+body.tr #side{right:78px}
+/* ---- save / toast ---- */
+#save{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff}
+#toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 90px);transform:translateX(-50%);opacity:0;pointer-events:none;transition:opacity .3s;z-index:30;background:var(--panel);border:1px solid var(--bd);box-shadow:var(--sh);border-radius:12px;padding:8px 14px;font-size:13px}
+/* ---- variant picker ---- */
+#pick{position:fixed;display:none;z-index:25;min-width:160px;padding:6px;background:var(--panel);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#pick .pt{font-weight:700;font-size:12px;color:var(--mut);padding:2px 6px 4px;text-transform:uppercase;letter-spacing:.06em}
+#pick button{display:block;width:100%;text-align:left;margin-top:3px;font-size:13px;padding:8px 10px;min-height:0}
+/* ---- auto views / showcase ---- */
+body.show #top,body.show #add,body.show #panel,body.show #dpad,body.show #side,body.show #pick,body.show #uiarrow{display:none!important}
+#vlab{position:fixed;left:0;right:0;top:calc(env(safe-area-inset-top,0px) + 18px);text-align:center;font-weight:700;letter-spacing:.16em;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none}
+#vlab::after{content:"Tap anywhere to stop";display:block;font-weight:400;letter-spacing:0;font-size:11px;color:var(--mut);margin-top:4px}
+/* ---- professional menu bar ---- */
+#top{justify-content:flex-start;align-items:center;gap:4px;height:44px;padding:0 8px;overflow:visible}
+#top .brand{margin-right:6px}
+.menu{position:relative}
+#top .mbtn{background:transparent;box-shadow:none;color:var(--fg);padding:6px 9px;font-size:13px;font-weight:600;min-height:32px;border-radius:9px}
+.mbtn::after{content:" \25be";font-size:9px;opacity:.6}
+.menu.open .mbtn{background:rgba(127,140,160,.22)}
+.mpanel{display:none;position:absolute;top:calc(100% + 10px);left:0;min-width:196px;padding:6px;flex-direction:column;gap:2px;background:var(--panel);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);z-index:40}
+.menu.open .mpanel{display:flex}
+#top .mpanel button{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;background:transparent;box-shadow:none;color:var(--fg);padding:10px 11px;font-size:13px;font-weight:500;min-height:0;border-radius:9px}
+#top .mpanel button:active{background:rgba(59,130,246,.2);color:var(--fg)}
+#top .mpanel button.on{background:transparent;color:var(--fg);box-shadow:none}
+#top .mpanel button.on::after{content:"\2713";color:var(--acc);font-weight:700}
+.grow{flex:1}
+.sep{width:1px;height:20px;background:var(--bd);margin:0 2px}
+#top #undo,#top #redo{width:34px;padding:0;font-size:17px;background:transparent;box-shadow:none;color:var(--fg)}
+#top #undo:active,#top #redo:active{background:rgba(59,130,246,.2)}
+#top #save{padding:4px 14px;font-weight:600;font-size:13px;color:#fff}
+@media (max-width:480px){.brand span{display:none}}
+/* ---- pro polish: status bar, gizmo, sections, swatches ---- */
+#stat{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:14px;padding:5px 12px calc(5px + env(safe-area-inset-bottom,0px));font-size:11px;color:var(--mut);background:var(--panel);border-top:1px solid var(--bd);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);white-space:nowrap;overflow:hidden;pointer-events:none;z-index:6}
+#stat span:nth-child(2){color:var(--fg);font-weight:500;overflow:hidden;text-overflow:ellipsis}
+#panel,body.noadd #panel{bottom:calc(env(safe-area-inset-bottom,0px) + 36px)}
+#panel{max-height:40vh}
+#gizmo{inset:auto;position:fixed;right:8px;top:calc(env(safe-area-inset-top,0px) + 60px);width:72px;height:72px;border-radius:50%;background:var(--panel);border:1px solid var(--bd);box-shadow:var(--sh);z-index:5}
+#side{top:calc(env(safe-area-inset-top,0px) + 140px)}
+body.show #stat,body.show #gizmo{display:none}
+.sec{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin:8px 2px 2px}
+.sw{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0}
+#panel .dot{width:26px;height:26px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--bd);box-shadow:none}
+.sw input[type=color]{width:30px;height:30px;padding:0;border-radius:50%}
+#del{color:#e5484d}
+.mpanel hr{border:0;border-top:1px solid var(--bd);margin:4px 2px;width:auto}
+@media (max-width:400px){#top .mbtn{padding:6px 5px}#top #undo,#top #redo{width:28px}#top #save{padding:4px 10px}}
+/* ---- sketch / section / screenshot ---- */
+.mpanel{max-height:68vh;overflow-y:auto}
+.mh{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);padding:8px 10px 2px}
+#sk{position:fixed;inset:0;display:none;z-index:60;background:rgba(5,10,20,.5);align-items:center;justify-content:center;padding:12px}
+#sk.open{display:flex}
+.skc{background:var(--panel);border:1px solid var(--bd);border-radius:18px;box-shadow:var(--sh);padding:12px;width:min(340px,94vw);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.skh{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.skt,.ska{display:flex;gap:6px;margin:8px 0}.skt button,.ska button,.skh button{flex:1;padding:7px 4px;font-size:12px;min-height:0}.skh button{flex:none;padding:5px 10px}
+#sk canvas{position:static;inset:auto;width:100%;height:auto;aspect-ratio:1;display:block;touch-action:none;border-radius:12px;background:rgba(127,140,160,.1);border:1px solid var(--bd)}
+.skr{display:grid;grid-template-columns:48px 1fr 40px;gap:6px;align-items:center;font-size:12px;margin-top:8px}
+.skhint{font-size:11px;color:var(--mut);margin-top:6px;text-align:center}
+#secbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 44px);display:none;align-items:center;gap:6px;padding:6px 8px;background:var(--panel);border:1px solid var(--bd);border-radius:14px;box-shadow:var(--sh);z-index:12}
+#secbar.open{display:flex}#secbar button{min-height:30px;padding:4px 10px;font-size:12px}#secbar input{width:120px}
+#shot{position:fixed;inset:0;display:none;z-index:70;background:rgba(5,10,20,.88);flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px}
+#shot img{max-width:100%;max-height:72vh;border-radius:12px}
+.shb{color:#fff;font-size:12px;text-align:center;display:flex;gap:10px;align-items:center}
+#pick{max-height:62vh;overflow-y:auto}
+#pick .pt{padding-top:8px}
+/* ==== PRO EDITOR LAYOUT ==== */
+:root{--pro-bg:#14171e;--pro-panel:#1f242d;--pro-line:#353c49;--pro-fg:#e4e8ef;--pro-mut:#8b94a5;--pro-acc:#3b82f6;--pro-hov:#2a313d}
+body{background:var(--pro-bg)!important;font-family:Inter,system-ui,-apple-system,Roboto,sans-serif}
+/* top menu bar: full width, flat */
+#top{position:fixed!important;left:0!important;right:0!important;top:0!important;height:40px!important;margin:0!important;padding:0 8px!important;border-radius:0!important;border:0!important;border-bottom:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:20;overflow:visible}
+#top .brand{font-size:13px;color:var(--pro-fg);margin-right:8px}
+#top .brand i{background:var(--pro-acc)!important;box-shadow:none!important;border-radius:5px}
+#top .mbtn{color:var(--pro-fg)!important;background:transparent!important;box-shadow:none!important;border-radius:5px!important;min-height:28px!important}
+#top .menu:hover .mbtn{background:var(--pro-hov)!important}
+.menu.open .mbtn{background:var(--pro-hov)!important}
+#top .mpanel{background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;border-radius:6px!important;box-shadow:0 10px 30px rgba(0,0,0,.5)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#top .mpanel button{border-radius:4px!important;color:var(--pro-fg)!important}
+#top .mpanel button:active{background:var(--pro-acc)!important;color:#fff!important}
+#top #save{background:var(--pro-acc)!important;color:#fff!important;border-radius:5px!important;box-shadow:none!important;min-height:26px!important}
+#top #undo,#top #redo{color:var(--pro-mut)!important;min-height:28px!important}
+#top .sep{background:var(--pro-line)}
+/* left tool dock */
+#add{position:fixed!important;left:0!important;right:auto!important;top:40px!important;bottom:26px!important;width:72px!important;max-height:none!important;height:auto!important;margin:0!important;padding:6px 4px!important;border-radius:0!important;border:0!important;border-right:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;flex-direction:column!important;gap:2px!important;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;transform:none!important;z-index:10}
+#add.r{left:0!important;right:auto!important}
+#flip{display:none!important}
+#add button{background:transparent!important;color:var(--pro-mut)!important;border:0!important;border-radius:6px!important;box-shadow:none!important;min-height:0!important;padding:6px 2px 5px!important;font-size:9.5px!important;line-height:1.1!important;width:100%}
+#add button:hover{background:var(--pro-hov)!important;color:var(--pro-fg)!important}
+#add button:active,#add button.on{background:var(--pro-acc)!important;color:#fff!important}
+#add svg{width:20px!important;height:20px!important;margin:0 auto}
+/* right inspector (properties) */
+#panel{position:fixed!important;left:auto!important;right:0!important;top:40px!important;bottom:26px!important;width:250px!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0 10px 12px!important;border-radius:0!important;border:0!important;border-left:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;overflow-y:auto;transform:none!important;z-index:10}
+#panel.min .row,#panel.min .acts{display:block!important}
+#panel .ph{position:sticky;top:0;background:var(--pro-panel);margin:0 -10px 8px;padding:10px;border-bottom:1px solid var(--pro-line);cursor:default}
+#panel .ph::after{content:none!important}
+#panel .ph small{color:var(--pro-mut)}
+#panel .sec{color:var(--pro-mut);margin-top:12px}
+#panel .row{grid-template-columns:52px 26px 1fr 26px 44px;color:var(--pro-fg)}
+#panel .row span{color:var(--pro-mut)}
+#panel button{background:var(--pro-hov)!important;color:var(--pro-fg)!important;border-radius:5px!important;box-shadow:none!important}
+#panel button:active{background:var(--pro-acc)!important;color:#fff!important}
+#panel .acts{display:grid!important;grid-template-columns:1fr 1fr;gap:4px}
+#panel .acts input[type=color]{grid-column:span 2;width:100%;height:30px}
+#panel input[type=range]{accent-color:var(--pro-acc)}
+#panel .dot{border-radius:4px!important}
+#panel .sw{gap:4px}
+#del{color:#f1686b!important}
+/* items / history floats beside inspector */
+#side{position:fixed!important;left:auto!important;right:250px!important;top:40px!important;bottom:26px!important;width:240px!important;max-height:none!important;margin:0!important;padding:6px!important;border-radius:0!important;border:0!important;border-left:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;overflow-y:auto;touch-action:auto;transform:none!important;z-index:9}
+body:not(:has(#panel[style*="block"])) #side{right:0!important}
+#side .it{color:var(--pro-fg);border-radius:4px;padding:5px 6px}
+#side .it.cur{background:rgba(59,130,246,.18);border-color:transparent}
+#side .it button{background:transparent!important;color:var(--pro-mut)!important}
+/* bottom status bar, offset by docks */
+#stat{left:72px!important;right:0!important;height:26px!important;padding:0 10px!important;background:var(--pro-panel)!important;border-top:1px solid var(--pro-line)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;z-index:10;align-items:center}
+/* viewport helpers */
+#hint{top:46px!important;color:var(--pro-mut)}
+#uiarrow{display:none!important}
+/* ---- show / hide each UI element ---- */
+body.h-top #top{display:none!important}
+body.h-top #restore{display:block!important}
+body.h-add #add{display:none!important}
+body.h-panel #panel{display:none!important}
+body.h-panel #side{right:0!important}
+body.h-side #side{display:none!important}
+body.h-stat #stat{display:none!important}
+body.h-gizmo #gizmo{display:none!important}
+body.h-dpad #dpad{display:none!important}
+body.h-hint #hint{display:none!important}
+#panel .ph button.x{background:transparent!important;padding:0 6px!important;min-height:22px!important;margin-left:6px;font-size:14px;color:var(--pro-mut)!important}
+#gizmo{left:84px!important;right:auto!important;top:52px!important;bottom:auto!important;width:64px!important;height:64px!important;border-radius:50%;background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;box-shadow:none!important}
+#dpad{left:84px!important;right:auto!important;top:auto!important;bottom:36px!important;transform:none!important;background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;border-radius:8px!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#dpad button{background:var(--pro-hov)!important;color:var(--pro-fg)!important;border-radius:5px!important}
+#toast{background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;box-shadow:none!important;bottom:40px!important;color:var(--pro-fg)}
+#pick{background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;border-radius:6px!important;box-shadow:0 10px 30px rgba(0,0,0,.5)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#pick button{background:transparent!important;color:var(--pro-fg)!important}
+#pick button:active{background:var(--pro-acc)!important;color:#fff!important}
+#secbar{background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important;border-radius:6px!important;box-shadow:none!important;bottom:36px!important}
+#sk .skc,#shot{border-radius:8px!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:var(--pro-panel)!important;border:1px solid var(--pro-line)!important}
+#sk .skc button,#secbar button{background:var(--pro-hov)!important;color:var(--pro-fg)!important;border-radius:5px!important}
+/* small screens: narrower docks */
+@media (max-width:700px){
+ #panel{width:200px!important}
+ #side{right:200px!important;width:200px!important}
+ body:not(:has(#panel[style*="block"])) #side{right:0!important}
+ #add{width:56px!important}
+ #stat{left:56px!important}
+ #gizmo,#dpad{left:64px!important}
+ #top .brand span{display:none}
+}
+/* ==== BOTTOM INSPECTOR (properties docked under the canvas) ==== */
+#panel{left:72px!important;right:0!important;top:auto!important;bottom:26px!important;width:auto!important;max-height:38vh!important;border-left:0!important;border-top:1px solid var(--pro-line)!important;padding:0 10px 10px!important}
+#panel .row{display:inline-grid!important;width:280px;margin:2px 14px 2px 0;vertical-align:top}
+#panel .sec{display:block;width:100%;margin-top:8px}
+#panel .sw{display:flex;width:100%}
+#panel .acts{display:flex!important;flex-wrap:wrap;gap:4px;width:100%}
+#panel .acts input[type=color]{grid-column:auto;width:44px;height:30px}
+#panel.min .row,#panel.min .acts,#panel.min .sec,#panel.min .sw{display:none!important}
+/* items / history panel stays on the right edge */
+#side{right:0!important;top:40px!important;bottom:auto!important;width:240px!important;max-height:40vh!important;border-left:1px solid var(--pro-line)!important}
+body.h-panel #side{right:0!important}
+/* arrow pad moves below the gizmo, away from the inspector */
+#dpad{left:84px!important;top:136px!important;bottom:auto!important;right:auto!important}
+@media (max-width:700px){
+ #panel{left:56px!important}
+ #side{width:170px!important}
+ #gizmo,#dpad{left:64px!important}
+}
+/* ==== ARROW PAD INSIDE THE INSPECTOR ==== */
+#panel .pbody{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 14px}
+#panel .pbody>.row{display:grid!important;width:280px;margin:2px 0}
+#panel .pbody>.sec,#panel .pbody>.sw,#panel .pbody>.acts{width:100%}
+#panel .pbody>#dpad{position:static!important;left:auto!important;top:auto!important;bottom:auto!important;right:auto!important;transform:none!important;width:auto!important;margin:4px 0 0!important;padding:4px!important;background:var(--pro-hov)!important;border:1px solid var(--pro-line)!important;border-radius:8px!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+#panel.min .pbody>#dpad{display:none!important}
+/* ==== MENU BAR: scrolls sideways on portrait screens so every menu stays reachable ==== */
+#top{overflow-x:auto!important;overflow-y:hidden!important;flex-wrap:nowrap!important;scrollbar-width:none;-webkit-overflow-scrolling:touch;justify-content:flex-start!important;padding-right:12px!important}
+#top::-webkit-scrollbar{display:none}
+#top>*{flex-shrink:0}
+#top .mpanel{position:fixed!important;top:46px!important;left:8px;max-height:calc(100vh - 60px)!important;z-index:45}
+#top .grow{flex:0 0 12px}
+@media (max-width:480px){
+ #top .mbtn{padding:6px 7px!important;font-size:12px!important}
+ #top #undo,#top #redo{width:26px!important}
+}
+/* ==== real-size guide in the inspector ==== */
+#panel .dims{width:100%;font-size:11px;line-height:1.55;color:var(--pro-mut);padding:6px 0 4px;border-bottom:1px solid var(--pro-line);margin-bottom:4px}
+#panel .dims b{display:inline-block;width:14px;color:var(--pro-fg);font-weight:700}
+#panel .dims .dh{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--pro-mut);margin-bottom:2px}
+/* ==== size tags on the shapes ==== */
+#tags{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.tag{position:absolute;transform:translate(-50%,-100%);font-size:9px;line-height:1.25;padding:1px 4px;border-radius:3px;background:transparent;color:#fff;border:0;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000;white-space:nowrap;font-variant-numeric:tabular-nums;text-align:center}
+.tag.sel{background:transparent;color:#fff}
+.tag b{font-weight:700}
+.dimlab{position:absolute;transform:translate(-50%,-50%);font-size:8.5px;font-weight:600;color:#ffb020;background:transparent;padding:0 3px;border:0;text-shadow:0 0 3px #000,0 0 2px #000,0 0 1px #000;white-space:nowrap;display:none;font-variant-numeric:tabular-nums}
+/* ==== type-size inputs in the inspector ==== */
+#typesz{width:100%;margin:2px 0 6px}
+#typesz .dh{font-size:10px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--pro-mut);margin-bottom:4px}
+#typesz .trow{display:grid;grid-template-columns:100px 1fr 70px;gap:4px;margin:3px 0}
+#typesz select,#typesz input{background:var(--pro-hov);color:var(--pro-fg);border:1px solid var(--pro-line);border-radius:5px;padding:4px 6px;font:inherit;font-size:12px;min-height:28px;min-width:0;width:100%;box-shadow:none}
+#typesz input:focus,#typesz select:focus{outline:2px solid var(--pro-acc);outline-offset:-1px}
+#panel .pbody>#typesz{width:100%}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div class="bar" id="top"><div class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,6 56,20 32,34 8,20" fill="#8fbfff"/><polygon points="8,20 32,34 32,58 8,44" fill="#3b82f6"/><polygon points="56,20 32,34 32,58 56,44" fill="#6366f1"/></svg>Vanlyn3D modeling</div><span><button id="save">Save</button> <button id="open">Open</button> <button id="views">Views</button> <button id="autov" class="on">Auto</button> <button id="undo">↶</button> <button id="redo">↷</button> <button id="bItems">Items</button> <button id="bHist">History</button> <button id="tTools" class="on">Tools</button> <button id="tPad" class="on">Pad</button> <button id="snap" class="on">Snap</button> <button id="clr">Clear</button></span></div>
+<div id="hint">Drag = orbit · Two fingers = zoom/pan · Drag a shape to move it · Hold a toolbar to move it</div>
+<div id="dpad"><button data-d="rl">⟲</button><button data-d="u">▲</button><button data-d="rr">⟳</button><button data-d="l">◀</button><span></span><button data-d="r">▶</button><span></span><button data-d="d">▼</button><span></span></div>
+<div id="toast"></div>
+<div id="pick"></div>
+<div id="vlab"></div>
+<div id="sk"><div class="skc"><div class="skh"><b>2D Sketch</b><button id="skx">Close</button></div>
+ <div class="skt"><button data-t="poly" class="on">Line</button><button data-t="rect">Rect</button><button data-t="circ">Circle</button><button data-t="slot">Slot</button></div>
+ <canvas id="skc" width="300" height="300"></canvas>
+ <div class="skr"><span>Depth</span><input type="range" id="skd" min=".1" max="4" step=".05" value="1"><output id="sko">1.00</output></div>
+ <div class="ska"><button id="skcl">Clear</button><button id="skcls">Close shape</button><button id="ske">Extrude</button><button id="skr">Revolve</button></div>
+ <div class="skhint" id="skhint"></div></div></div>
+<div id="secbar"><button data-a="0">X</button><button data-a="1" class="on">Y</button><button data-a="2">Z</button><input type="range" id="secv" min="-3" max="3" step=".05" value="1"><button id="secf">Flip</button></div>
+<div id="shot"><img id="shotimg" alt="Screenshot"><div class="shb"><span>Long-press the image to save it</span><button id="shotx">Close</button></div></div>
+<canvas id="gizmo" width="72" height="72" title="Reset view"></canvas>
+<div id="stat"><span id="s1"></span><span id="s2"></span><span class="grow"></span><span id="s3"></span></div>
+<button id="uiarrow" aria-label="Hide or show UI">▼</button>
+<div id="side"></div>
+<div id="panel">
+ <div class="ph"><span id="pname">Properties</span><small>Properties</small></div>
+ <div class="row"><span>Width</span><input type="range" id="sx" min=".2" max="6" step=".1"><output></output></div>
+ <div class="row"><span>Height</span><input type="range" id="sy" min=".2" max="6" step=".1"><output></output></div>
+ <div class="row"><span>Depth</span><input type="range" id="sz" min=".2" max="6" step=".1"><output></output></div>
+ <div class="row"><span>Rot X</span><input type="range" id="rx" min="0" max="360" step="5"><output></output></div>
+ <div class="row"><span>Rot Y</span><input type="range" id="ry" min="0" max="360" step="5"><output></output></div>
+ <div class="row"><span>Rot Z</span><input type="range" id="rz" min="0" max="360" step="5"><output></output></div>
+ <div class="row"><span>Pos X</span><input type="range" id="px" min="-10" max="10" step=".01"><output></output></div>
+ <div class="row"><span>Pos Z</span><input type="range" id="pz" min="-10" max="10" step=".01"><output></output></div>
+ <div class="row"><span>Lift</span><input type="range" id="py" min="-2" max="8" step=".1"><output></output></div>
+ <div class="acts"><input type="color" id="col"><button id="dup">Clone</button><button id="multi">Multi</button><button id="comb">Combine</button><button id="mrg">Merge</button><button id="del">Delete</button></div>
+</div>
+<div class="bar" id="add">
+ <button data-k="box">Box</button><button data-k="cyl">Cylinder</button><button data-k="sph">Sphere</button><button data-k="cone">Cone</button><button data-k="tor">Torus</button><button data-k="tube">Tubular</button><button data-k="angle">Angle Bar</button><button data-k="btube">Box Tubular</button><button data-k="rtube">Rect Tubular</button><button data-k="hinge">Barrel Hinge</button><button data-k="pivot">Pivot Joint</button><button data-k="planar">Planar Joint</button><button data-k="lidstay">Lid Stay</button>
+</div>
+<script src="three.min.js"></script>
+<script>if(typeof THREE==="undefined"){document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"><\/script>')}</script>
+<script>// Three.js is bundled locally for offline use.</script>
+<script>
+// Show a clear message if the 3D engine could not be loaded at all
+if(typeof THREE==='undefined'){
+ document.addEventListener('DOMContentLoaded',()=>{
+  const d=document.createElement('div');
+  d.style.cssText='position:fixed;left:12px;right:12px;top:50%;transform:translateY(-50%);padding:16px;border-radius:12px;background:#232a36;color:#e8edf5;font:14px system-ui,sans-serif;text-align:center;z-index:99;box-shadow:0 8px 28px rgba(0,0,0,.5)';
+  d.innerHTML='<b>Hindi mabuksan ang 3D engine.</b><br><br>Ilagay ang <code>three.min.js</code> sa parehong folder ng file na ito, o kumonekta sa internet at i-reload ang page.';
+  document.body.appendChild(d);
+ });
+}
+</script>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv');
+const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=THREE.PCFSoftShadowMap;
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(45,1,.1,200);
+S.add(new THREE.HemisphereLight(0xffffff,0x8890a0,.9));
+const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(6,12,7);dl.castShadow=true;dl.shadow.mapSize.set(1024,1024);Object.assign(dl.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:40});dl.shadow.bias=-.0005;S.add(dl);
+const fl=new THREE.DirectionalLight(0xbcd0ff,.25);fl.position.set(-6,4,-5);S.add(fl);
+const grid=new THREE.GridHelper(20,40,0x8a93a3,0xb5bcc9);grid.material.transparent=true;grid.material.opacity=.45;grid.position.y=.001;S.add(grid);
+const gp=new THREE.Mesh(new THREE.PlaneGeometry(60,60),new THREE.ShadowMaterial({opacity:.22}));gp.rotation.x=-Math.PI/2;gp.receiveShadow=true;S.add(gp);
+[[0xe5484d,[-10,.002,0],[10,.002,0]],[0x3b82f6,[0,.002,-10],[0,.002,10]]].forEach(a=>{S.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a[1]),new THREE.Vector3(...a[2])]),new THREE.LineBasicMaterial({color:a[0]})))});
+const G={box:()=>new THREE.BoxGeometry(1,1,1),cyl:()=>new THREE.CylinderGeometry(.5,.5,1,40),sph:()=>new THREE.SphereGeometry(.5,40,20),cone:()=>new THREE.ConeGeometry(.5,1,40),tor:()=>new THREE.TorusGeometry(.4,.15,20,40),
+ tube:()=>new THREE.LatheGeometry([[.38,-.5],[.5,-.5],[.5,.5],[.38,.5],[.38,-.5]].map(p=>new THREE.Vector2(p[0],p[1])),48),
+ angle:()=>{const s=new THREE.Shape();[[0,0],[1,0],[1,.14],[.14,.14],[.14,1],[0,1]].forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));const g=new THREE.ExtrudeGeometry(s,{depth:1,bevelEnabled:false});g.center();return g},
+ hinge:()=>{const k=(y)=>new THREE.CylinderGeometry(.15,.15,.44,32).translate(0,y,0);return merge([k(.28),k(-.28),new THREE.CylinderGeometry(.06,.06,1,16),new THREE.BoxGeometry(.45,.44,.06).translate(.375,.28,0),new THREE.BoxGeometry(.45,.44,.06).translate(-.375,-.28,0)])},
+ btube:()=>rtube(1,1,.1),
+ rtube:()=>rtube(1,.5,.08)};
+function rtube(w,d,t){const s=new THREE.Shape(),a=w/2,b=d/2,h=new THREE.Path(),c=(p,pts)=>pts.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));c(s,[[-a,-b],[a,-b],[a,b],[-a,b],[-a,-b]]);c(h,[[-a+t,-b+t],[-a+t,b-t],[a-t,b-t],[a-t,-b+t],[-a+t,-b+t]]);s.holes.push(h);const g=new THREE.ExtrudeGeometry(s,{depth:1,bevelEnabled:false});g.rotateX(Math.PI/2);g.center();return g}
+function merge(l){const p=[],n=[];l.forEach(g=>{g=g.index?g.toNonIndexed():g;for(const v of g.attributes.position.array)p.push(v);for(const v of g.attributes.normal.array)n.push(v)});const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.Float32BufferAttribute(p,3));m.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));return m}
+const COL=['#4f8cff','#ff8a4f','#3fc58b','#c26bff','#ffc83d'];
+let objs=[],sel=null,n=0,snap=true;
+const EC=new THREE.Color(0x2f80ff);
+function add(k,src){
+ const m=new THREE.Mesh(G[k](),new THREE.MeshStandardMaterial({color:src?src.material.color.clone():COL[n%5],roughness:.4,metalness:.35,side:THREE.DoubleSide}));
+ m.userData.k=k;m.castShadow=true;m.receiveShadow=true;
+ const e=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry,25),new THREE.LineBasicMaterial({color:0x000000,transparent:true,opacity:.35}));
+ m.add(e);m.userData.e=e;
+ if(src){m.position.copy(src.position).add(new THREE.Vector3(.6,0,.6));m.scale.copy(src.scale);m.rotation.copy(src.rotation)}
+ else{m.position.set((n%4-1.5)*1.2,.5,Math.floor(n/4)%3*1.2-1);}
+ n++;S.add(m);objs.push(m);if(secOn){m.material.clippingPlanes=[SP];m.userData.e.material.clippingPlanes=[SP]}if(!busy)m.userData.name=src?src.userData.name+' copy':LBL[k]+' '+(cnt[k]=(cnt[k]||0)+1);select(m);if(!busy)commit((src?'Duplicate ':'Add ')+LBL[k]);
+}
+function select(o){
+ if(sel){sel.userData.e.material.color.set(0);sel.userData.e.material.opacity=.35}
+ sel=o;
+ if(o){o.userData.e.material.color.copy(EC);o.userData.e.material.opacity=1;sync();$('panel').style.display='block'}
+ else $('panel').style.display='none';
+ $('dpad').style.display=o?'grid':'none';
+ paint();
+ renderSide();
+}
+const F={sx:v=>sel.scale.x=v,sy:v=>sel.scale.y=v,sz:v=>sel.scale.z=v,px:v=>sel.position.x=v,pz:v=>sel.position.z=v,rx:v=>sel.rotation.x=v*Math.PI/180,ry:v=>sel.rotation.y=v*Math.PI/180,rz:v=>sel.rotation.z=v*Math.PI/180,py:v=>sel.position.y=v};
+function sync(){$('pname').textContent=sel.userData.name||'Object';
+ const v={sx:sel.scale.x,sy:sel.scale.y,sz:sel.scale.z,px:sel.position.x,pz:sel.position.z,rx:(sel.rotation.x*180/Math.PI+360)%360,ry:(sel.rotation.y*180/Math.PI+360)%360,rz:(sel.rotation.z*180/Math.PI+360)%360,py:sel.position.y};
+ for(const id in v){const r=$(id);r.value=v[id];r.nextElementSibling.textContent=(+v[id]).toFixed(2)}
+ $('col').value='#'+sel.material.color.getHexString();
+}
+for(const id in F)$(id).addEventListener('input',e=>{if(!sel)return;F[id](+e.target.value);e.target.nextElementSibling.textContent=(+e.target.value).toFixed(2)});
+$('col').addEventListener('input',e=>sel&&sel.material.color.set(e.target.value));
+$('col').addEventListener('change',()=>sel&&commit('Color '+sel.userData.name));
+for(const id in F)$(id).addEventListener('change',()=>sel&&commit({sx:'Resize',sy:'Resize',sz:'Resize',px:'Move',pz:'Move',rx:'Rotate',ry:'Rotate',rz:'Rotate',py:'Lift'}[id]+' '+sel.userData.name));
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;if(VAR[k])pick(b,k);else{closePick();add(k)}});
+$('dup').onclick=()=>sel&&add(sel.userData.k,sel);
+$('del').onclick=()=>{if(!sel)return;const nm=sel.userData.name;S.remove(sel);objs=objs.filter(o=>o!==sel);select(null);commit('Delete '+nm)};
+$('clr').onclick=()=>{objs.forEach(o=>S.remove(o));objs=[];n=0;select(null);commit('Clear all')};
+$('snap').onclick=e=>{snap=!snap;e.target.classList.toggle('on',snap)};
+// ---- History (undo/redo) + Items Manager ----
+let busy=0,moved=0,hist=[],hi=-1,mode=null;const cnt={};
+const LBL={box:'Box',cyl:'Cylinder',sph:'Sphere',cone:'Cone',tor:'Torus',tube:'Tubular',angle:'Angle Bar',hinge:'Barrel Hinge',btube:'Box Tubular',rtube:'Rect Tubular'};
+const snapOf=()=>objs.map(o=>({k:o.userData.k,n:o.userData.name,v:o.visible,p:o.position.toArray(),r:o.rotation.toArray().slice(0,3),s:o.scale.toArray(),c:'#'+o.material.color.getHexString()}));
+function commit(l){if(busy)return;dirty=1;hist=hist.slice(0,hi+1);hist.push({l,d:snapOf(),sel:objs.indexOf(sel)});hi=hist.length-1;if(hist.length>60){hist.shift();hi--}renderSide()}
+function restore(i){if(i<0||i>=hist.length)return;hi=i;busy=1;group.clear();objs.forEach(o=>S.remove(o));objs=[];sel=null;n=0;
+ hist[i].d.forEach(d=>{add(d.k);const o=objs[objs.length-1];o.userData.name=d.n;o.visible=d.v;o.position.fromArray(d.p);o.rotation.set(d.r[0],d.r[1],d.r[2]);o.scale.fromArray(d.s);o.material.color.set(d.c)});
+ busy=0;select(objs[hist[i].sel]||null)}
+$('undo').onclick=()=>restore(hi-1);$('redo').onclick=()=>restore(hi+1);
+function setMode(m){mode=mode===m?null:m;$('bItems').classList.toggle('on',mode==='items');$('bHist').classList.toggle('on',mode==='hist');renderSide()}
+$('bItems').onclick=()=>setMode('items');$('bHist').onclick=()=>setMode('hist');
+function nudge(d){if(!sel)return;
+ if(d==='rl'||d==='rr')sel.rotation.y+=(d==='rr'?1:-1)*Math.PI/12;
+ else{const s=.25,f=[-Math.sin(th),-Math.cos(th)],r=[Math.cos(th),-Math.sin(th)];
+  const v=d==='u'?f:d==='d'?[-f[0],-f[1]]:d==='r'?r:[-r[0],-r[1]];
+  if(Math.abs(v[0])>=Math.abs(v[1]))sel.position.x+=Math.sign(v[0])*s;else sel.position.z+=Math.sign(v[1])*s;
+  if(snap){sel.position.x=Math.round(sel.position.x*4)/4;sel.position.z=Math.round(sel.position.z*4)/4}}
+ sync();commit((d[0]==='r'&&d.length===2?'Rotate ':'Nudge ')+sel.userData.name)}
+document.querySelectorAll('#dpad [data-d]').forEach(b=>b.onclick=()=>nudge(b.dataset.d));
+const IC={lidstay:'<path d="M4 20l6-10 4 4 6-10"/><circle cx="10" cy="10" r="1.6"/><circle cx="14" cy="14" r="1.6"/>',planar:'<path d="M3 15l9-5 9 5-9 5z"/><path d="M3 11l9-5 9 5"/>',pivot:'<circle cx="12" cy="12" r="3.5"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/>',box:'<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5"/>',cyl:'<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>',sph:'<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="8" ry="3"/>',cone:'<path d="M12 3L5 18c0 1.7 3.1 3 7 3s7-1.3 7-3z"/><path d="M5 18c0 1.7 3.1 3 7 3s7-1.3 7-3"/>',tor:'<ellipse cx="12" cy="12" rx="9" ry="6"/><ellipse cx="12" cy="12" rx="3.5" ry="2"/>',tube:'<ellipse cx="12" cy="6" rx="7" ry="3"/><ellipse cx="12" cy="6" rx="3.5" ry="1.4"/><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/>',angle:'<path d="M5 4v16h15v-4H9V4z"/>',btube:'<rect x="4" y="4" width="16" height="16" rx="1.5"/><rect x="8" y="8" width="8" height="8"/>',rtube:'<rect x="3" y="6" width="18" height="12" rx="1.5"/><rect x="7" y="9.5" width="10" height="5"/>',hinge:'<rect x="9" y="3" width="6" height="7" rx="2"/><rect x="9" y="14" width="6" height="7" rx="2"/><path d="M15 6h5v4h-5M9 18H4v-4h5"/>'};
+document.querySelectorAll('[data-k]').forEach(b=>{const t=b.textContent;b.innerHTML='<svg viewBox="0 0 24 24">'+IC[b.dataset.k]+'</svg><span>'+t+'</span>'});
+cv.addEventListener('pointerdown',()=>{$('hint').style.opacity=0},{once:true});
+document.querySelector('#panel .ph').onclick=()=>$('panel').classList.toggle('min');
+document.querySelectorAll('#panel input[type=range]').forEach(i=>i.step='.01');
+document.querySelectorAll('#panel .row').forEach(r=>{const i=r.querySelector('input');
+ const mk2=(t,s)=>{const b=document.createElement('button');b.textContent=t;b.className='st';let t1=0,t2=0,on=0,c=0;
+  const go=()=>{if(!sel)return;const m=c>60?20:c>25?5:1;c++;let v=Math.round((+i.value+s*m)*100)/100;v=Math.min(+i.max,Math.max(+i.min,v));i.value=v;i.dispatchEvent(new Event('input'))};
+  const stop=()=>{if(!on)return;on=0;c=0;clearTimeout(t1);clearInterval(t2);i.dispatchEvent(new Event('change'))};
+  b.onpointerdown=e=>{e.preventDefault();on=1;go();t1=setTimeout(()=>{t2=setInterval(go,70)},400)};
+  b.onpointerup=stop;b.onpointerleave=stop;b.onpointercancel=stop;return b};
+ i.before(mk2('▼',-.01));i.after(mk2('▲',.01))});
+const tgl=(id,cls)=>$(id).onclick=e=>{const o=document.body.classList.toggle(cls);e.currentTarget.classList.toggle('on',!o)};
+tgl('tTools','noadd');tgl('tPad','nopad');
+$('uiarrow').onclick=()=>{const h=document.body.classList.toggle('hideui');$('uiarrow').textContent=h?'▲':'▼'};
+function mkDrag(el){let t=0,sx=0,sy=0,ox=0,oy=0,on=0,id=0;
+ el.addEventListener('pointerdown',e=>{if(e.target.closest('input,.st'))return;sx=e.clientX;sy=e.clientY;id=e.pointerId;clearTimeout(t);
+  t=setTimeout(()=>{on=1;const r=el.getBoundingClientRect();ox=r.left;oy=r.top;Object.assign(el.style,{left:ox+'px',top:oy+'px',width:r.width+'px',right:'auto',bottom:'auto',transform:'none'});el.classList.add('drag');try{el.setPointerCapture(id)}catch(_){}if(navigator.vibrate)navigator.vibrate(15)},350)});
+ el.addEventListener('pointermove',e=>{if(!on){if(Math.hypot(e.clientX-sx,e.clientY-sy)>8)clearTimeout(t);return}
+  const r=el.getBoundingClientRect();
+  el.style.left=Math.max(0,Math.min(innerWidth-r.width,ox+e.clientX-sx))+'px';el.style.top=Math.max(0,Math.min(innerHeight-r.height,oy+e.clientY-sy))+'px'});
+ el.addEventListener('touchmove',e=>{if(on)e.preventDefault()},{passive:false});
+ const end=()=>{clearTimeout(t);if(on){on=0;el.classList.remove('drag');el._m=1;setTimeout(()=>el._m=0,80)}};
+ el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+ el.addEventListener('click',e=>{if(el._m){e.stopPropagation();e.preventDefault();el._m=0}},true)}
+['add','panel','dpad','side'].forEach(i=>mkDrag($(i)));
+// ---- Multi-select, Combine, Merge ----
+const group=new Set();let multi=false,cid=0;
+function paint(){objs.forEach(o=>{const m=o.userData.e.material,on=o===sel||group.has(o);m.color.set(on?0x2f80ff:0);m.opacity=on?1:.35;o.material.emissive.set(on?0x0b2a5c:0)})}
+$('multi').onclick=e=>{multi=!multi;group.clear();if(multi&&sel)group.add(sel);e.currentTarget.classList.toggle('on',multi);paint()};
+function bake(L,label){if(L.length<2)return;
+ const g=merge(L.map(o=>{o.updateMatrix();return o.geometry.clone().applyMatrix4(o.matrix)}));
+ g.computeBoundingBox();const c=new THREE.Vector3();g.boundingBox.getCenter(c);g.translate(-c.x,-c.y,-c.z);
+ const col=L[0].material.color.getHex(),key='c'+(++cid);G[key]=()=>g.clone();LBL[key]='Combined';
+ L.forEach(o=>S.remove(o));objs=objs.filter(o=>!L.includes(o));group.clear();multi=false;$('multi').classList.remove('on');
+ busy=1;add(key);busy=0;const m=objs[objs.length-1];m.position.copy(c);m.material.color.setHex(col);m.userData.name=label+' '+cid;select(m);commit(label)}
+$('comb').onclick=()=>bake(objs.filter(o=>group.has(o)&&o.visible),'Combine');
+$('mrg').onclick=()=>bake(objs.filter(o=>o.visible),'Merge');
+// ---- Save / Open project (browser storage) ----
+const PKEY='vanlyn3d-project';
+function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,1700)}
+function saveProj(){try{const d=snapOf(),geo={};
+ d.forEach(o=>{if(/^(c|imp|img)\d+$/.test(o.k)&&!geo[o.k]){const g=G[o.k]();geo[o.k]=[Array.from(g.attributes.position.array,v=>+v.toFixed(4)),Array.from(g.attributes.normal.array,v=>+v.toFixed(3)),g.attributes.color?Array.from(g.attributes.color.array,v=>+v.toFixed(3)):null]}});
+ localStorage.setItem(PKEY,JSON.stringify({v:1,d,geo,cid,cnt}));toast('Project saved')}catch(e){toast('Could not save project')}}
+function loadProj(silent){try{const s=localStorage.getItem(PKEY);if(!s){if(!silent)toast('No saved project yet');return}
+ const p=JSON.parse(s);
+ for(const k in p.geo){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p.geo[k][0],3));g.setAttribute('normal',new THREE.Float32BufferAttribute(p.geo[k][1],3));if(p.geo[k][2])g.setAttribute('color',new THREE.Float32BufferAttribute(p.geo[k][2],3));G[k]=()=>g.clone();LBL[k]='Combined'}
+ cid=Math.max(cid,p.cid||0);Object.assign(cnt,p.cnt||{});
+ hist=hist.slice(0,hi+1);hist.push({l:'Open project',d:p.d,sel:-1});hi=hist.length-1;restore(hi);if(!silent)toast('Project opened')}catch(e){if(!silent)toast('Could not open project')}}
+$('save').onclick=saveProj;$('open').onclick=()=>loadProj(false);
+// ---- Hinge & Pivot Joint variants ----
+const cy=(r,h,x,y,z,s)=>new THREE.CylinderGeometry(r,r,h,s||32).translate(x,y,z),bx=(w,h,d,x,y,z)=>new THREE.BoxGeometry(w,h,d).translate(x,y,z),cx=(r,l,x,y,z)=>new THREE.CylinderGeometry(r,r,l,24).rotateZ(Math.PI/2).translate(x,y,z);
+Object.assign(LBL,{hinge3:'Hinge 3-knuckle',hinge4:'Hinge heavy duty',hinge5:'Hinge continuous',pj1:'Ball joint',pj2:'Clevis pivot',pj3:'Swivel joint',pj4:'Gate pivot pin',pl1:'Planar sliding plate',pl2:'Planar slotted plate',pl3:'Planar ball transfer',pl4:'Planar cross slide'});
+const ct=l=>{const g=merge(l),c=new THREE.Vector3();g.computeBoundingBox();g.boundingBox.getCenter(c);return g.translate(-c.x,-c.y,-c.z)};
+function slotPlate(w,d,sw,sd,t){const s=new THREE.Shape(),h=new THREE.Path(),a=w/2,b=d/2,c=sw/2,e=sd/2,P=(p,q)=>q.forEach((v,i)=>i?p.lineTo(v[0],v[1]):p.moveTo(v[0],v[1]));
+ P(s,[[-a,-b],[a,-b],[a,b],[-a,b],[-a,-b]]);P(h,[[-c,-e],[-c,e],[c,e],[c,-e],[-c,-e]]);s.holes.push(h);
+ return new THREE.ExtrudeGeometry(s,{depth:t,bevelEnabled:false}).rotateX(Math.PI/2)}
+Object.assign(G,{
+ hinge3:()=>merge([cy(.14,.3,0,.34,0),cy(.14,.3,0,0,0),cy(.14,.3,0,-.34,0),cy(.05,1,0,0,0,16),bx(.45,.3,.05,.365,.34,0),bx(.45,.3,.05,-.365,0,0),bx(.45,.3,.05,.365,-.34,0)]),
+ hinge4:()=>merge([cy(.2,.45,0,.275,0),cy(.2,.45,0,-.275,0),cy(.09,1,0,0,0,20),bx(.4,.45,.12,.4,.275,0),bx(.4,.45,.12,-.4,-.275,0),cy(.23,.04,0,.48,0),cy(.23,.04,0,-.48,0)]),
+ hinge5:()=>merge([cy(.14,1,0,0,0),cy(.05,1.06,0,0,0,16),bx(.42,1,.05,.35,0,0),bx(.42,1,.05,-.35,0,0)]),
+ pj1:()=>merge([bx(.7,.08,.7,0,-.46,0),cy(.2,.24,0,-.3,0),new THREE.SphereGeometry(.28,32,16).translate(0,.02,0),cy(.07,.4,0,.36,0,16)]),
+ pj2:()=>merge([bx(.8,.1,.5,0,-.45,0),bx(.1,.5,.5,.35,-.15,0),bx(.1,.5,.5,-.35,-.15,0),cx(.06,.9,0,-.05,0),cx(.16,.58,0,-.05,0),cy(.08,.55,0,.22,0,16)]),
+ pj3:()=>merge([cy(.42,.08,0,-.46,0,40),cy(.14,.5,0,-.2,0,24),cy(.3,.08,0,.09,0,40),bx(.7,.06,.5,0,.16,0)]),
+ pj4:()=>merge([bx(.6,.08,.6,0,-.46,0),cy(.1,.9,0,0,0,20),cy(.16,.06,0,.47,0,24),cy(.14,.12,0,-.38,0,24)]),
+ pl1:()=>ct([bx(1,.06,.8,0,0,0),bx(1,.1,.08,0,.08,.32),bx(1,.1,.08,0,.08,-.32),bx(.55,.08,.5,0,.07,0),cy(.06,.22,0,.21,0,16)]),
+ pl2:()=>ct([slotPlate(1,.7,.6,.14,.1),cy(.05,.3,.12,-.05,0,16),cy(.12,.06,.12,.03,0),cy(.1,.06,.12,-.15,0)]),
+ pl3:()=>{const sp=[];for(const x of[-.3,0,.3])for(const z of[-.3,0,.3])sp.push(new THREE.SphereGeometry(.08,14,10).translate(x,.09,z));return ct([bx(1,.06,1,0,0,0),...sp,bx(.9,.06,.9,0,.2,0)])},
+ pl4:()=>ct([bx(1,.06,.8,0,0,0),bx(.9,.1,.12,0,.08,.22),bx(.9,.1,.12,0,.08,-.22),bx(.6,.06,.6,0,.16,0),bx(.12,.1,.7,.18,.24,0),bx(.12,.1,.7,-.18,.24,0),bx(.5,.06,.5,0,.32,0)])
+});
+const VAR={hinge:['Barrel hinge',[['hinge','Standard 2-knuckle'],['hinge3','3-knuckle'],['hinge4','Heavy duty'],['hinge5','Continuous']]],pivot:['Pivot joint',[['pj1','Ball joint'],['pj2','Clevis pin pivot'],['pj3','Swivel joint'],['pj4','Gate pivot pin']]],planar:['Planar joint',[['pl1','Sliding plate'],['pl2','Slotted plate'],['pl3','Ball transfer plate'],['pl4','Cross slide']]]};
+function closePick(){$('pick').style.display='none'}
+function pick(b,k){const el=$('pick'),t=VAR[k];
+ if(el.style.display==='block'&&el.dataset.k===k){closePick();return}
+ el.dataset.k=k;el.innerHTML='<div class="pt">'+t[0]+'</div>';
+ t[1].forEach(v=>{if(!v[0]){const d=document.createElement('div');d.className='pt';d.textContent=v[1];el.appendChild(d);return}const o=document.createElement('button');o.textContent=v[1];o.onclick=()=>{add(v[0]);if(/^ls[RL]/.test(v[0])&&sel){sel.material.color.set('#b9c4cf');commit('Zinc plate')}closePick()};el.appendChild(o)});
+ el.style.display='block';const r=b.getBoundingClientRect(),w=el.offsetWidth,h=el.offsetHeight;
+ let x=r.right+8;if(x+w>innerWidth-8)x=Math.max(8,r.left-w-8);
+ el.style.left=x+'px';el.style.top=Math.max(8,Math.min(innerHeight-h-8,r.top))+'px'}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#pick,[data-k]'))closePick()});
+// ---- Auto views: top, front, back, left, right, bottom, then animated model ----
+let sh=null,dirty=0,lastAct=performance.now(),auto=true;
+const SV=[['TOP VIEW',0,.05],['FRONT VIEW',0,Math.PI/2],['BACK VIEW',Math.PI,Math.PI/2],['LEFT VIEW',-Math.PI/2,Math.PI/2],['RIGHT VIEW',Math.PI/2,Math.PI/2],['BOTTOM VIEW',0,Math.PI-.05],['MODEL 360°',.7,1.05]];
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function gotoV(i){const s=sh,v=SV[i];s.i=i;s.t0=performance.now();s.from={th,ph,rad,x:tg.x,y:tg.y,z:tg.z};
+ s.to={th:th+Math.atan2(Math.sin(v[1]-th),Math.cos(v[1]-th)),ph:v[2]};$('vlab').textContent=v[0];$('vlab').style.opacity=1}
+function startShow(){if(sh||!objs.some(o=>o.visible))return;dirty=0;select(null);
+ const b=new THREE.Box3();objs.forEach(o=>o.visible&&b.expandByObject(o));
+ const c=b.getCenter(new THREE.Vector3()),R=b.getSize(new THREE.Vector3()).length()/2;
+ sh={c,rad:Math.max(5,Math.min(30,R*2.8)),spin:0,last:0};document.body.classList.add('show');gotoV(0)}
+function stopShow(){sh=null;document.body.classList.remove('show');$('vlab').style.opacity=0}
+function tickShow(now){const s=sh;
+ if(s.spin){th+=.6*(now-s.last)/1000;s.last=now;ph=1.05+.1*Math.sin(now/1200);return}
+ const e=now-s.t0,f=ease(Math.min(1,e/900));
+ th=s.from.th+(s.to.th-s.from.th)*f;ph=s.from.ph+(s.to.ph-s.from.ph)*f;rad=s.from.rad+(s.rad-s.from.rad)*f;
+ tg.set(s.from.x+(s.c.x-s.from.x)*f,s.from.y+(s.c.y-s.from.y)*f,s.from.z+(s.c.z-s.from.z)*f);
+ if(s.i===SV.length-1){if(e>900){s.spin=1;s.last=now}}else if(e>1700)gotoV(s.i+1)}
+['pointerdown','pointerup','input'].forEach(ev=>document.addEventListener(ev,()=>{lastAct=performance.now()},true));
+document.addEventListener('pointerdown',()=>{if(sh)stopShow()},true);
+$('views').onclick=startShow;
+$('autov').onclick=e=>{auto=!auto;e.currentTarget.classList.toggle('on',auto)};
+// ---- rebuild top bar as menu bar ----
+(function(){const top=$('top'),old=top.querySelector('span'),menus=[];
+ top.querySelector('.brand').innerHTML='<svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,6 56,20 32,34 8,20" fill="#8fbfff"/><polygon points="8,20 32,34 32,58 8,44" fill="#3b82f6"/><polygon points="56,20 32,34 32,58 56,44" fill="#6366f1"/></svg><span>Vanlyn3D modeling</span>';
+ const lab={save:'Save',open:'Open project',clr:'Clear scene',views:'Play views',autov:'Auto views',snap:'Snap to grid',tTools:'Shape toolbar',tPad:'Arrow pad',bItems:'Items manager',bHist:'History'};
+ for(const id in lab)$(id).textContent=lab[id];
+ $('undo').title='Undo';$('redo').title='Redo';
+ const closeMenus=()=>menus.forEach(m=>m.classList.remove('open'));
+ const mk=(name,ids)=>{const w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+  w.className='menu';b.className='mbtn';b.textContent=name;p.className='mpanel';ids.forEach(id=>p.appendChild($(id)));w.append(b,p);
+  b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');closeMenus();if(!o)w.classList.add('open')};menus.push(w);return w};
+ const sp=document.createElement('div'),sep=document.createElement('div');sp.className='grow';sep.className='sep';
+ top.append(mk('File',['open','clr']),mk('View',['views','autov','snap','tTools','tPad']),mk('Panels',['bItems','bHist']),sp,$('undo'),$('redo'),sep,$('save'));
+ old.remove();
+ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu'))closeMenus()});
+ top.addEventListener('click',e=>{if(e.target.closest('.mpanel button'))closeMenus()})})();
+// ---- pro polish ----
+let lu=0;
+function upStat(){const v=objs.filter(o=>o.visible).length;
+ $('s1').textContent=objs.length+(objs.length===1?' item':' items')+(v<objs.length?' ('+(objs.length-v)+' hidden)':'');
+ if(sel){const g=sel.geometry;if(!g.boundingBox)g.computeBoundingBox();const z=g.boundingBox.getSize(new THREE.Vector3());
+  $('s2').textContent=sel.userData.name+'   '+(z.x*sel.scale.x).toFixed(2)+' × '+(z.y*sel.scale.y).toFixed(2)+' × '+(z.z*sel.scale.z).toFixed(2)}else $('s2').textContent='No selection';
+ $('s3').textContent='Grid '+(snap?'0.25':'free')+' · Y-up'}
+const gz=$('gizmo'),gx=gz.getContext('2d'),dpr=Math.min(devicePixelRatio||1,2);gz.width=gz.height=72*dpr;
+function drawGiz(){gx.setTransform(dpr,0,0,dpr,0,0);gx.clearRect(0,0,72,72);
+ const q=C.quaternion.clone().invert();
+ const A=[['X',[1,0,0],'#e5484d'],['Y',[0,1,0],'#3fb36b'],['Z',[0,0,1],'#3b82f6']].map(a=>{const v=new THREE.Vector3(a[1][0],a[1][1],a[1][2]).applyQuaternion(q);return{n:a[0],c:a[2],x:v.x,y:v.y,z:v.z}}).sort((a,b)=>a.z-b.z);
+ gx.lineWidth=2.5;gx.font='bold 10px system-ui,sans-serif';gx.textAlign='center';gx.textBaseline='middle';
+ A.forEach(a=>{const x=36+a.x*24,y=36-a.y*24;gx.globalAlpha=a.z<-.05?.5:1;gx.strokeStyle=a.c;gx.beginPath();gx.moveTo(36,36);gx.lineTo(x,y);gx.stroke();gx.fillStyle=a.c;gx.beginPath();gx.arc(x,y,7,0,6.283);gx.fill();gx.fillStyle='#fff';gx.fillText(a.n,x,y+.5)});gx.globalAlpha=1}
+gz.onclick=()=>{th=.8;ph=1};
+(function(){const sec=(t,b)=>{const d=document.createElement('div');d.className='sec';d.textContent=t;b.parentNode.insertBefore(d,b);return d},row=id=>$(id).closest('.row');
+ const m=sec('Material',row('sx')),sw=document.createElement('div');sw.className='sw';
+ ['#9aa4b2','#d5dbe3','#2b2f36','#c9a24b','#b86f4a','#d9473d','#3b82f6','#3fa56b'].forEach(c=>{const b=document.createElement('button');b.className='dot';b.style.background=c;b.onclick=()=>{if(!sel)return;sel.material.color.set(c);$('col').value=c;commit('Color '+sel.userData.name)};sw.appendChild(b)});
+ sw.appendChild($('col'));m.after(sw);
+ sec('Size',row('sx'));sec('Rotation',row('rx'));sec('Position',row('px'));
+ row('py').querySelector('span').textContent='Pos Y'})();
+// ==== TOOLS: boolean, split, shell, fillet ====
+const EPS=1e-5,V3=THREE.Vector3;
+function poly(v){const n=new V3().subVectors(v[1],v[0]).cross(new V3().subVectors(v[2],v[0]));if(n.length()<1e-9)return null;n.normalize();return{v,n,w:n.dot(v[0])}}
+function splitP(pl,p,cf,cb,f,b){let t=0;const ty=p.v.map(v=>{const d=pl.n.dot(v)-pl.w,k=d<-EPS?2:d>EPS?1:0;t|=k;return k});
+ if(t===0)(pl.n.dot(p.n)>0?cf:cb).push(p);else if(t===1)f.push(p);else if(t===2)b.push(p);
+ else{const F=[],B=[],L=p.v.length;for(let i=0;i<L;i++){const j=(i+1)%L,vi=p.v[i],vj=p.v[j],ti=ty[i],tj=ty[j];
+  if(ti!==2)F.push(vi);if(ti!==1)B.push(vi);
+  if((ti|tj)===3){const k=(pl.w-pl.n.dot(vi))/pl.n.dot(vj.clone().sub(vi)),v=vi.clone().lerp(vj,k);F.push(v);B.push(v)}}
+  const pf=F.length>2&&poly(F),pb=B.length>2&&poly(B);if(pf)f.push(pf);if(pb)b.push(pb)}}
+class Nd{constructor(ps){this.pl=null;this.f=null;this.b=null;this.p=[];if(ps)this.build(ps)}
+ invert(){this.p=this.p.map(q=>({v:q.v.slice().reverse(),n:q.n.clone().negate(),w:-q.w}));if(this.pl)this.pl={n:this.pl.n.clone().negate(),w:-this.pl.w};if(this.f)this.f.invert();if(this.b)this.b.invert();const t=this.f;this.f=this.b;this.b=t}
+ clip(ps){if(!this.pl)return ps.slice();let f=[],b=[];ps.forEach(p=>splitP(this.pl,p,f,b,f,b));f=this.f?this.f.clip(f):f;b=this.b?this.b.clip(b):[];return f.concat(b)}
+ clipTo(o){this.p=o.clip(this.p);if(this.f)this.f.clipTo(o);if(this.b)this.b.clipTo(o)}
+ all(){let a=this.p.slice();if(this.f)a=a.concat(this.f.all());if(this.b)a=a.concat(this.b.all());return a}
+ build(ps){if(!ps.length)return;if(!this.pl)this.pl={n:ps[0].n.clone(),w:ps[0].w};const f=[],b=[];ps.forEach(p=>splitP(this.pl,p,this.p,this.p,f,b));
+  if(f.length){this.f=this.f||new Nd();this.f.build(f)}if(b.length){this.b=this.b||new Nd();this.b.build(b)}}}
+const BO={
+ un:(a,b)=>{a=new Nd(a);b=new Nd(b);a.clipTo(b);b.clipTo(a);b.invert();b.clipTo(a);b.invert();a.build(b.all());return a.all()},
+ sub:(a,b)=>{a=new Nd(a);b=new Nd(b);a.invert();a.clipTo(b);b.clipTo(a);b.invert();b.clipTo(a);b.invert();a.build(b.all());a.invert();return a.all()},
+ int:(a,b)=>{a=new Nd(a);b=new Nd(b);a.invert();b.clipTo(a);b.invert();a.clipTo(b);b.clipTo(a);a.build(b.all());a.invert();return a.all()}};
+function gPolys(g){g=g.index?g.toNonIndexed():g;const a=g.attributes.position.array,out=[];
+ for(let i=0;i<a.length;i+=9){const p=poly([0,3,6].map(k=>new V3(a[i+k],a[i+k+1],a[i+k+2])));if(p)out.push(p)}return out}
+function toPolys(o){o.updateMatrix();return gPolys(o.geometry.clone().applyMatrix4(o.matrix))}
+function fromPolys(ps){const pos=[];ps.forEach(p=>{for(let i=2;i<p.v.length;i++)[p.v[0],p.v[i-1],p.v[i]].forEach(v=>pos.push(v.x,v.y,v.z))});
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g}
+function place(g,rm,label,col){g.computeBoundingBox();const c=new V3();g.boundingBox.getCenter(c);g.translate(-c.x,-c.y,-c.z);
+ const key='c'+(++cid);G[key]=()=>g.clone();LBL[key]='Solid';
+ rm.forEach(o=>S.remove(o));objs=objs.filter(o=>!rm.includes(o));group.clear();multi=false;$('multi').classList.remove('on');
+ busy=1;add(key);busy=0;const m=objs[objs.length-1];m.position.copy(c);m.material.color.setHex(col);m.userData.name=label+' '+cid;select(m);commit(label)}
+function boolOp(kind){const L=[...group].filter(o=>objs.includes(o)&&o.visible);
+ if(L.length<2){toast('Turn on Multi, tap 2+ shapes (first = base)');return}
+ let ps=toPolys(L[0]);for(let i=1;i<L.length;i++)ps=BO[kind](ps,toPolys(L[i]));
+ if(!ps.length){toast('Result is empty');return}
+ place(fromPolys(ps),L,{un:'Union',sub:'Subtract',int:'Intersect'}[kind],L[0].material.color.getHex())}
+function splitBody(ax){const o=sel;if(!o){toast('Select a shape first');return}
+ const A=toPolys(o),c=new THREE.Box3().setFromObject(o).getCenter(new V3());
+ const half=s=>gPolys(new THREE.BoxGeometry(400,400,400).translate(c.x+(ax===0?s*200:0),c.y+(ax===1?s*200:0),c.z+(ax===2?s*200:0)));
+ const p1=BO.int(A,half(1)),p2=BO.int(A,half(-1));
+ if(!p1.length||!p2.length){toast('Plane does not cut this shape');return}
+ const col=o.material.color.getHex();place(fromPolys(p1),[o],'Split',col);place(fromPolys(p2),[],'Split',col)}
+function shell(){const o=sel;if(!o){toast('Select a shape first');return}
+ const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const h=g.boundingBox.getSize(new V3()).y*o.scale.y;
+ const i=o.clone(false);i.scale.set(o.scale.x*.8,o.scale.y,o.scale.z*.8);i.translateY(h*.1);
+ const ps=BO.sub(toPolys(o),toPolys(i));if(!ps.length){toast('Result is empty');return}
+ place(fromPolys(ps),[o],'Shell',o.material.color.getHex())}
+function rbox(r){const g=new THREE.BoxGeometry(1,1,1,16,16,16),p=g.attributes.position,nr=g.attributes.normal,h=.5-r,v=new V3(),c=new V3(),cl=x=>Math.max(-h,Math.min(h,x));
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);c.set(cl(v.x),cl(v.y),cl(v.z));v.sub(c);const n=v.clone().normalize();nr.setXYZ(i,n.x,n.y,n.z);v.setLength(r).add(c);p.setXYZ(i,v.x,v.y,v.z)}
+ return g}
+for(let i=1;i<=7;i++){G['rb'+i]=()=>rbox(i*.06);LBL['rb'+i]='Rounded box'}
+function fillet(){const o=sel,k=o&&o.userData.k;if(!o||!(k==='box'||/^rb\d$/.test(k))){toast('Fillet works on Box shapes');return}
+ const i=Math.min(7,(k==='box'?0:+k.slice(2))+1),key='rb'+i;o.geometry=G[key]();o.userData.k=key;
+ o.remove(o.userData.e);const e=new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry,25),new THREE.LineBasicMaterial({color:0x2f80ff,transparent:true,opacity:1}));o.add(e);o.userData.e=e;
+ paint();commit('Fillet '+o.userData.name);toast('Fillet radius '+(i*.06).toFixed(2))}
+// ---- Sketch (Extrude/Revolve), Chamfer, Thread, Section, Measure, Screenshot ----
+R.localClippingEnabled=true;
+function orient(g){g=g.index?g.toNonIndexed():g;const a=g.attributes.position.array;let v=0;
+ for(let i=0;i<a.length;i+=9)v+=a[i]*(a[i+4]*a[i+8]-a[i+5]*a[i+7])-a[i+1]*(a[i+3]*a[i+8]-a[i+5]*a[i+6])+a[i+2]*(a[i+3]*a[i+7]-a[i+4]*a[i+6]);
+ if(v<0){const n=g.attributes.normal.array;for(let i=0;i<a.length;i+=9)for(let k=0;k<3;k++){const t=a[i+3+k];a[i+3+k]=a[i+6+k];a[i+6+k]=t}for(let i=0;i<n.length;i++)n[i]=-n[i]}return g}
+function chbox(d){let ps=gPolys(new THREE.BoxGeometry(1,1,1));const s=Math.SQRT1_2,Y=new V3(0,1,0);
+ for(const ab of[[0,1],[0,2],[1,2]])for(const sa of[-1,1])for(const sb of[-1,1]){const n=new V3();n.setComponent(ab[0],sa*s);n.setComponent(ab[1],sb*s);
+  const h=new THREE.BoxGeometry(400,400,400).translate(0,-200,0).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(Y,n)).translate(n.x*(1-d),n.y*(1-d),n.z*(1-d));
+  ps=BO.int(ps,gPolys(h))}
+ return fromPolys(ps)}
+for(let i=1;i<=7;i++){G['ch'+i]=()=>chbox(i*.06);LBL['ch'+i]='Chamfered box'}
+function chamfer(){const o=sel,k=o&&o.userData.k;if(!o||!(k==='box'||/^ch\d$/.test(k))){toast('Chamfer works on Box shapes');return}
+ const i=Math.min(7,(k==='box'?0:+k.slice(2))+1),key='ch'+i;o.geometry=G[key]();o.userData.k=key;
+ o.remove(o.userData.e);const e=new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry,25),new THREE.LineBasicMaterial({color:0x2f80ff,transparent:true,opacity:1}));o.add(e);o.userData.e=e;
+ if(secOn)e.material.clippingPlanes=[SP];paint();commit('Chamfer '+o.userData.name);toast('Chamfer '+(i*.06).toFixed(2))}
+function thread(r,L,t){const seg=24,N=t*seg,h=r*.3,w=L/t*.38,pos=[];
+ const sec=k=>{const a=k/seg*6.2832,y=-L/2+L*.04+L*.92*k/N,c=Math.cos(a),s=Math.sin(a);return[[r*.97,-w/2],[r+h,0],[r*.97,w/2]].map(q=>[q[0]*c,y+q[1],q[0]*s])};
+ for(let k=0;k<N;k++){const A=sec(k),B=sec(k+1);for(let j=0;j<3;j++){const j2=(j+1)%3;[A[j],B[j],B[j2],A[j],B[j2],A[j2]].forEach(v=>pos.push(v[0],v[1],v[2]))}}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();
+ return merge([new THREE.CylinderGeometry(r,r,L,24),g])}
+[[.08,1.2,10],[.12,1.2,9],[.18,1.2,8]].forEach((a,i)=>{G['thr'+(i+1)]=()=>thread(a[0],a[1],a[2]);LBL['thr'+(i+1)]='Threaded rod'});
+// section view
+const SP=new THREE.Plane(new V3(0,-1,0),1);let secOn=false,secAx=1,secFl=1;
+function applySec(){const ps=secOn?[SP]:[];objs.forEach(o=>{o.material.clippingPlanes=ps;o.userData.e.material.clippingPlanes=ps;o.material.needsUpdate=true;o.userData.e.material.needsUpdate=true})}
+function updSec(){const n=new V3();n.setComponent(secAx,-secFl);SP.normal.copy(n);SP.constant=secFl*(+$('secv').value)}
+function toggleSec(b){secOn=!secOn;b.classList.toggle('on',secOn);$('secbar').classList.toggle('open',secOn);updSec();applySec()}
+document.querySelectorAll('#secbar [data-a]').forEach(b=>b.onclick=()=>{secAx=+b.dataset.a;document.querySelectorAll('#secbar [data-a]').forEach(x=>x.classList.toggle('on',x===b));updSec()});
+$('secv').oninput=updSec;$('secf').onclick=()=>{secFl=-secFl;updSec()};
+// measure
+let meas=false,mp=[],mline=null;const mdn={x:0,y:0};
+function toggleMeas(b){meas=!meas;b.classList.toggle('on',meas);mp=[];if(mline){S.remove(mline);mline=null}toast(meas?'Measure: tap two points on a shape':'Measure off')}
+cv.addEventListener('pointerdown',e=>{mdn.x=e.clientX;mdn.y=e.clientY});
+cv.addEventListener('pointerup',e=>{if(!meas||Math.hypot(e.clientX-mdn.x,e.clientY-mdn.y)>6)return;
+ ray.setFromCamera(ndc(e),C);const h=ray.intersectObjects(objs.filter(o=>o.visible))[0];if(!h)return;
+ if(mp.length>=2){mp=[];if(mline){S.remove(mline);mline=null}}
+ mp.push(h.point.clone());
+ if(mp.length===2){const a=mp[0],b=mp[1];mline=new THREE.Line(new THREE.BufferGeometry().setFromPoints(mp),new THREE.LineBasicMaterial({color:0xffb020,depthTest:false}));mline.renderOrder=9;S.add(mline);
+  toast('Distance '+a.distanceTo(b).toFixed(3)+'   Δx '+Math.abs(a.x-b.x).toFixed(2)+'  Δy '+Math.abs(a.y-b.y).toFixed(2)+'  Δz '+Math.abs(a.z-b.z).toFixed(2))}else toast('Tap a second point')});
+// screenshot
+function shot(){R.render(S,C);const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;const x=t.getContext('2d');
+ x.fillStyle=matchMedia('(prefers-color-scheme: dark)').matches?'#171c27':'#eef2f7';x.fillRect(0,0,t.width,t.height);x.drawImage(cv,0,0);
+ $('shotimg').src=t.toDataURL('image/png');$('shot').style.display='flex'}
+$('shotx').onclick=()=>$('shot').style.display='none';
+// 2D sketch
+const sk=$('sk'),skc=$('skc'),sxc=skc.getContext('2d'),SC=75;let skMode='poly',skPts=[],skP=null;
+const u2p=p=>[150+p[0]*SC,150-p[1]*SC],HINT={poly:'Tap points, then Close shape',rect:'Tap two opposite corners',circ:'Tap the center, then the edge',slot:'Tap the two end centers'};
+function skHint(){$('skhint').textContent=skP?'Shape ready: Extrude (up) or Revolve (around Y, uses x ≥ 0)':HINT[skMode]}
+function skDraw(){const c=sxc;c.clearRect(0,0,300,300);c.lineWidth=1;
+ for(let i=-8;i<=8;i++){c.strokeStyle=i%4===0?'rgba(127,140,160,.55)':'rgba(127,140,160,.18)';const p=150+i*SC/4;c.beginPath();c.moveTo(p,0);c.lineTo(p,300);c.moveTo(0,p);c.lineTo(300,p);c.stroke()}
+ c.strokeStyle='#e5484d';c.beginPath();c.moveTo(0,150);c.lineTo(300,150);c.stroke();c.strokeStyle='#3fb36b';c.beginPath();c.moveTo(150,0);c.lineTo(150,300);c.stroke();
+ const L=skP||skPts;if(L.length){c.beginPath();L.forEach((p,i)=>{const q=u2p(p);i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1])});if(skP){c.closePath();c.fillStyle='rgba(59,130,246,.25)';c.fill()}c.strokeStyle='#3b82f6';c.lineWidth=2;c.stroke();
+  L.forEach(p=>{const q=u2p(p);c.fillStyle='#3b82f6';c.beginPath();c.arc(q[0],q[1],3.5,0,6.283);c.fill()})}}
+function openSk(){sk.classList.add('open');skPts=[];skP=null;skDraw();skHint()}
+$('skx').onclick=()=>sk.classList.remove('open');
+document.querySelectorAll('#sk .skt button').forEach(b=>b.onclick=()=>{skMode=b.dataset.t;skPts=[];skP=null;document.querySelectorAll('#sk .skt button').forEach(x=>x.classList.toggle('on',x===b));skDraw();skHint()});
+$('skcl').onclick=()=>{skPts=[];skP=null;skDraw();skHint()};
+$('skcls').onclick=()=>{if(skMode==='poly'&&skPts.length>=3){skP=skPts.slice();skPts=[]}skDraw();skHint()};
+$('skd').oninput=()=>$('sko').textContent=(+$('skd').value).toFixed(2);
+skc.addEventListener('pointerdown',e=>{const r=skc.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*300,y=(e.clientY-r.top)/r.height*300,p=[Math.round((x-150)/SC*4)/4,Math.round((150-y)/SC*4)/4];
+ if(skP){skP=null;skPts=[]}skPts.push(p);
+ if(skPts.length===2&&skMode!=='poly'){const a=skPts[0],b=skPts[1];
+  if(skMode==='rect'&&a[0]!==b[0]&&a[1]!==b[1])skP=[[a[0],a[1]],[b[0],a[1]],[b[0],b[1]],[a[0],b[1]]];
+  else if(skMode==='circ'&&(a[0]!==b[0]||a[1]!==b[1])){const r2=Math.hypot(b[0]-a[0],b[1]-a[1]);skP=Array.from({length:40},(_,i)=>[a[0]+r2*Math.cos(i/40*6.2832),a[1]+r2*Math.sin(i/40*6.2832)])}
+  else if(skMode==='slot'&&(a[0]!==b[0]||a[1]!==b[1])){const t=Math.atan2(b[1]-a[1],b[0]-a[0]),rr=.25;skP=[];for(let i=0;i<=12;i++){const q=t+Math.PI/2+i/12*Math.PI;skP.push([a[0]+rr*Math.cos(q),a[1]+rr*Math.sin(q)])}for(let i=0;i<=12;i++){const q=t-Math.PI/2+i/12*Math.PI;skP.push([b[0]+rr*Math.cos(q),b[1]+rr*Math.sin(q)])}}
+  skPts=[]}
+ skDraw();skHint()});
+const skCol=()=>parseInt(COL[n%5].slice(1),16);
+$('ske').onclick=()=>{if(!skP){toast('Draw a closed shape first');return}
+ const s=new THREE.Shape();skP.forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));
+ const g=new THREE.ExtrudeGeometry(s,{depth:+$('skd').value,bevelEnabled:false}).rotateX(-Math.PI/2);sk.classList.remove('open');place(g,[],'Extrude',skCol())};
+$('skr').onclick=()=>{if(!skP){toast('Draw a closed shape first');return}
+ const q=skP.map(p=>new THREE.Vector2(Math.max(0,p[0]),p[1]));q.push(q[0].clone());
+ const minY=Math.min.apply(null,skP.map(p=>p[1])),g=orient(new THREE.LatheGeometry(q,48)).translate(0,-minY,0);sk.classList.remove('open');place(g,[],'Revolve',skCol())};
+// ---- Savigny lid stay (right / left hand, zinc plated steel) ----
+function lidStay(S,left,heavy){const L=S/100,a=L*.55,wd=Math.max(.12,Math.min(.3,L*.07))*(heavy?1.35:1),th=.035*(heavy?1.8:1);
+ const E=[a*Math.cos(.436),a*Math.sin(.436)],T=[E[0]+a*Math.cos(2.53),E[1]+a*Math.sin(2.53)];
+ const bar=(p,q)=>new THREE.BoxGeometry(Math.hypot(q[0]-p[0],q[1]-p[1]),wd,th).rotateZ(Math.atan2(q[1]-p[1],q[0]-p[0])).translate((p[0]+q[0])/2,(p[1]+q[1])/2,0);
+ const rv=p=>new THREE.CylinderGeometry(wd*.38,wd*.38,th*2.6,16).rotateX(Math.PI/2).translate(p[0],p[1],0);
+ const g=ct([bar([0,0],E),bar(E,T),rv([0,0]),rv(E),rv(T),new THREE.BoxGeometry(wd*3,th,wd*1.6).translate(wd*.9,-wd*.8,0),new THREE.BoxGeometry(wd*3,th,wd*1.6).translate(T[0]+wd*.2,T[1]+wd*.8,0)]);
+ return left?orient(g.scale(-1,1,1)):g}
+const LSZ=[75,100,125,150,175,200,250,300,350,400],lsItems=[];
+[['R',0,'Right hand · standard'],['L',0,'Left hand · standard'],['R',1,'Right hand · heavy duty'],['L',1,'Left hand · heavy duty']].forEach(gr=>{lsItems.push(['',gr[2]]);
+ LSZ.forEach(s=>{const k='ls'+gr[0]+(gr[1]?'H':'')+s;G[k]=()=>lidStay(s,gr[0]==='L',!!gr[1]);LBL[k]='Lid stay '+gr[0]+'H'+(gr[1]?' heavy ':' ')+s;lsItems.push([k,s+' mm'])})});
+VAR.lidstay=['Savigny lid stay · zinc plated',lsItems];
+// ==== end TOOLS ====
+(function(){const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Tools';p.className='mpanel';
+ const it=(t,f)=>{const x=document.createElement('button');x.textContent=t;x.onclick=f;p.appendChild(x)},hr=()=>p.appendChild(document.createElement('hr'));
+ const hd=t=>{const d=document.createElement('div');d.className='mh';d.textContent=t;p.appendChild(d)};
+ hd('Sketch');it('2D sketch (Extrude / Revolve)',openSk);
+ hd('Modify');it('Fillet',fillet);it('Chamfer',chamfer);it('Shell',shell);
+ hd('Boolean');it('Union',()=>boolOp('un'));it('Subtract',()=>boolOp('sub'));it('Intersect',()=>boolOp('int'));
+ it('Split body X',()=>splitBody(0));it('Split body Y',()=>splitBody(1));it('Split body Z',()=>splitBody(2));
+ hd('Thread');it('Threaded rod M6',()=>add('thr1'));it('Threaded rod M10',()=>add('thr2'));it('Threaded rod M16',()=>add('thr3'));
+ hd('Inspect');it('Section view',e=>toggleSec(e.currentTarget));it('Measure',e=>toggleMeas(e.currentTarget));it('Screenshot',shot);
+ w.append(b,p);top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o)w.classList.add('open')};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ p.addEventListener('click',()=>w.classList.remove('open'))})();
+const fb=document.createElement('button');fb.id='flip';fb.textContent='⇄';fb.setAttribute('aria-label','Move toolbar to other side');$('add').prepend(fb);
+fb.onclick=()=>{const a=$('add'),r=a.classList.toggle('r');document.body.classList.toggle('tr',r);
+ ['add','panel','dpad','side'].forEach(i=>['left','top','right','bottom','width','transform'].forEach(p=>$(i).style[p]=''))};
+const mk=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+function renderSide(){const el=$('side');if(!mode){el.style.display='none';return}
+ el.style.display='block';el.innerHTML='';
+ if(mode==='hist'){hist.forEach((h,i)=>{const r=document.createElement('div');r.className='it'+(i===hi?' cur':'')+(i>hi?' fut':'');r.textContent=(i+1)+'. '+h.l;r.onclick=()=>restore(i);el.appendChild(r)});return}
+ if(!objs.length){el.textContent='No items';return}
+ objs.forEach(o=>{const r=document.createElement('div');r.className='it'+(o===sel?' cur':'');
+  const eye=mk(o.visible?'👁':'🚫',()=>{o.visible=!o.visible;if(!o.visible&&sel===o)select(null);commit((o.visible?'Show ':'Hide ')+o.userData.name);renderSide()});
+  const nm=document.createElement('span');nm.className='nm';nm.textContent=o.userData.name;nm.onclick=()=>{if(o.visible)select(o)};
+  const ed=mk('✎',()=>{const i=document.createElement('input');i.value=o.userData.name;nm.replaceWith(i);i.focus();i.select();let d=0;const done=()=>{if(d++)return;o.userData.name=i.value||o.userData.name;commit('Rename '+o.userData.name);renderSide()};i.onchange=done;i.onblur=done});
+  const zt=mk('⌖',()=>tg.copy(o.position));
+  r.append(eye,nm,ed,zt);el.appendChild(r)})}
+// camera orbit
+let th=.8,ph=1,rad=11;const tg=new THREE.Vector3(0,.5,0);
+function cam(){ph=Math.max(.05,Math.min(3.09,ph));rad=Math.max(2,Math.min(40,rad));
+ C.position.set(tg.x+rad*Math.sin(ph)*Math.sin(th),tg.y+rad*Math.cos(ph),tg.z+rad*Math.sin(ph)*Math.cos(th));C.lookAt(tg)}
+function size(){fitView()}
+addEventListener('resize',size);size();
+// pointers
+const P=new Map(),ray=new THREE.Raycaster(),pl=new THREE.Plane(),off=new THREE.Vector3(),hit=new THREE.Vector3();
+let drag=null,pd=0,pc=null;
+const ndc=e=>{const r=cv.getBoundingClientRect();return new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1)};
+cv.addEventListener('pointerdown',e=>{
+ cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(P.size===1){
+  ray.setFromCamera(ndc(e),C);const h=ray.intersectObjects(objs.filter(o=>o.visible))[0];
+  if(h&&!meas){if(multi)(group.has(h.object)?group.delete(h.object):group.add(h.object));select(h.object);drag=h.object;pl.set(new THREE.Vector3(0,1,0),-drag.position.y);ray.ray.intersectPlane(pl,hit);off.copy(drag.position).sub(hit)}
+  else{if(!multi&&!meas)select(null);drag=null}
+ }else{drag=null;const[a,b]=[...P.values()];pd=Math.hypot(a.x-b.x,a.y-b.y);pc={x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+});
+cv.addEventListener('pointermove',e=>{
+ const p=P.get(e.pointerId);if(!p)return;
+ const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+ if(P.size===1){
+  if(drag){ray.setFromCamera(ndc(e),C);if(ray.ray.intersectPlane(pl,hit)){
+   let x=hit.x+off.x,z=hit.z+off.z;if(snap){x=Math.round(x*4)/4;z=Math.round(z*4)/4}
+   drag.position.x=x;drag.position.z=z;moved=1}}
+  else{th-=dx*.007;ph-=dy*.007}
+ }else if(P.size===2){
+  const[a,b]=[...P.values()],d=Math.hypot(a.x-b.x,a.y-b.y),c={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+  rad*=pd/d;pd=d;
+  const rt=new THREE.Vector3().setFromMatrixColumn(C.matrix,0),up=new THREE.Vector3().setFromMatrixColumn(C.matrix,1),s=rad*.0018;
+  tg.addScaledVector(rt,-(c.x-pc.x)*s).addScaledVector(up,(c.y-pc.y)*s);pc=c;
+ }
+});
+const up=e=>{P.delete(e.pointerId);if(drag&&moved)commit('Move '+drag.userData.name);moved=0;drag=null;if(sel)sync()};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{rad*=1+e.deltaY*.001},{passive:true});
+busy=1;add('box');add('cyl');busy=0;objs[0].userData.name='Box 1';objs[1].userData.name='Cylinder 1';cnt.box=1;cnt.cyl=1;select(null);commit('New project');loadProj(true);dirty=0;lastAct=performance.now();
+let vo=0;
+(function loop(){const now=performance.now();if(now-lu>200){lu=now;upStat()}if(sh)tickShow(now);else if(auto&&dirty&&now-lastAct>5000&&objs.some(o=>o.visible))startShow();cam();
+ const t=0;
+ vo+=(t-vo)*.2;
+ if(vo>.5)C.setViewOffset(innerWidth,innerHeight,0,Math.round(vo),innerWidth,innerHeight);else C.clearViewOffset();
+ drawGiz();R.render(S,C);requestAnimationFrame(loop)})();
+// ---- Show / Hide: every bar, dock and accessory can be hidden ----
+(function(){
+ const MAP={top:'h-top',add:'noadd',panel:'h-panel',side:'h-side',stat:'h-stat',gizmo:'h-gizmo',dpad:'nopad',hint:'h-hint'};
+ const ITEMS=[['top','Menu bar'],['add','Shape toolbar'],['panel','Inspector'],['side','Items / History'],['stat','Status bar'],['gizmo','View gizmo'],['dpad','Arrow pad'],['hint','Hint text']];
+ const KEY='vanlyn3d-ui';
+ const isHid=k=>document.body.classList.contains(MAP[k]);
+ const refresh=()=>{
+  mpanel.querySelectorAll('button[data-k]').forEach(x=>x.classList.toggle('on',!isHid(x.dataset.k)));
+  $('tTools').classList.toggle('on',!document.body.classList.contains('noadd'));
+  $('tPad').classList.toggle('on',!document.body.classList.contains('nopad'));
+ };
+ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(ITEMS.map(i=>i[0]).filter(isHid)))}catch(e){}};
+ function toggleEl(k){document.body.classList.toggle(MAP[k]);refresh();save()}
+ function setAll(v){ITEMS.forEach(([k])=>document.body.classList[v?'add':'remove'](MAP[k]));refresh();save()}
+ // build the menu
+ const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),mpanel=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Show/Hide';mpanel.className='mpanel';
+ ITEMS.forEach(([k,t])=>{const x=document.createElement('button');x.dataset.k=k;x.textContent=t;x.onclick=e=>{e.stopPropagation();toggleEl(k)};mpanel.appendChild(x)});
+ const hr=document.createElement('hr');mpanel.appendChild(hr);
+ const ma=document.createElement('button');ma.textContent='Show all';ma.onclick=e=>{e.stopPropagation();setAll(false)};mpanel.appendChild(ma);
+ const mh=document.createElement('button');mh.textContent='Hide all';mh.onclick=e=>{e.stopPropagation();setAll(true)};mpanel.appendChild(mh);
+ w.append(b,mpanel);
+ top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o){refresh();w.classList.add('open')}};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ mpanel.addEventListener('click',()=>w.classList.remove('open'));
+ // restore button when the menu bar is hidden
+ const rs=document.createElement('button');rs.id='restore';rs.textContent='Menu';rs.setAttribute('aria-label','Show menu bar');
+ rs.onclick=()=>toggleEl('top');document.body.appendChild(rs);
+ // x button on the inspector header
+ const xb=document.createElement('button');xb.className='x';xb.textContent='×';xb.title='Hide inspector';
+ xb.onclick=e=>{e.stopPropagation();toggleEl('panel')};
+ $('panel').querySelector('.ph').appendChild(xb);
+ // restore saved state
+ try{(JSON.parse(localStorage.getItem(KEY)||'[]')).forEach(k=>MAP[k]&&document.body.classList.add(MAP[k]))}catch(e){}
+ refresh();
+})();
+// ==== LIBRARY: people, animals, buildings, construction, furniture ====
+(function(){
+ const lbox=(w,h,d,x,y,z,rz)=>{const g=new THREE.BoxGeometry(w,h,d);if(rz)g.rotateZ(rz);return g.translate(x,y,z)};
+ const lcyl=(rt,rb,h,x,y,z,rx,rz,seg)=>{const g=new THREE.CylinderGeometry(rt,rb,h,seg||20);if(rx)g.rotateX(rx);if(rz)g.rotateZ(rz);return g.translate(x,y,z)};
+ const lsph=(r,x,y,z,sx,sy,sz)=>{const g=new THREE.SphereGeometry(r,18,12);g.scale(sx||1,sy||1,sz||1);return g.translate(x,y,z)};
+ const reg=(key,label,fn)=>{G[key]=()=>fn();LBL[key]=label};
+ // people
+ function figure(k,tw,skirt){
+  const p=[lsph(.16*k,0,1.6*k,0),lbox(tw*k,.7*k,.3*k,0,1.1*k,0),
+   lcyl(.065*k,.065*k,.62*k,-(tw/2+.07)*k,1.1*k,0),lcyl(.065*k,.065*k,.62*k,(tw/2+.07)*k,1.1*k,0)];
+  if(skirt)p.push(lcyl(.22*k,.36*k,.5*k,0,.62*k,0));
+  else p.push(lcyl(.085*k,.085*k,.75*k,-tw*.27*k,.375*k,0),lcyl(.085*k,.085*k,.75*k,tw*.27*k,.375*k,0));
+  return merge(p)}
+ reg('person','Person',()=>figure(1,.5,false));
+ reg('man','Man',()=>figure(1.08,.6,false));
+ reg('woman','Woman',()=>figure(1,.45,true));
+ reg('child','Child',()=>figure(.65,.4,false));
+ // animals
+ function quad(len,H,W,lh,hs,tl){
+  const p=[lbox(len,H,W,0,lh+H/2,0),lbox(hs*1.2,hs,hs*.9,len/2+hs*.4,lh+H*.75,0),lbox(hs*.6,hs*.45,hs*.6,len/2+hs*1.0,lh+H*.6,0)];
+  for(const x of[-len*.38,len*.38])for(const z of[-W*.35,W*.35])p.push(lcyl(.06,.05,lh,x,lh/2,z));
+  p.push(lcyl(.04,.03,tl,-len/2-tl*.35,lh+H*.9+tl*.2,0,0,0.9));
+  return merge(p)}
+ reg('dog','Dog',()=>quad(1.1,.45,.38,.5,.32,.45));
+ reg('cat','Cat',()=>quad(.7,.3,.25,.3,.22,.5));
+ reg('horse','Horse',()=>quad(1.6,.65,.45,1.0,.35,.5));
+ reg('cow','Cow',()=>quad(1.5,.75,.6,.7,.4,.4));
+ reg('pig','Pig',()=>quad(.9,.55,.5,.3,.3,.05));
+ reg('chicken','Chicken',()=>merge([lsph(.25,0,.45,0,1.1,.9,.9),lsph(.12,.2,.75,0),lcyl(0,.05,.1,.32,.72,0,0,-Math.PI/2),lcyl(.02,.02,.3,-.08,.15,0),lcyl(.02,.02,.3,.08,.15,0)]));
+ reg('fish','Fish',()=>merge([lsph(.3,0,.3,0,2,1,.5),lcyl(0,.22,.3,-.7,.3,0,0,Math.PI/2)]));
+ // buildings
+ function roofGeo(w,d,rh,y){const g=new THREE.ConeGeometry(w/Math.SQRT2,rh,4,1);g.rotateY(Math.PI/4);g.scale(1,1,d/w);return g.translate(0,y+rh/2,0)}
+ function house(w,h,d,rh){return merge([lbox(w,h,d,0,h/2,0),roofGeo(w,d,rh,h),lbox(.7,1.4,.08,0,.7,d/2+.04),lbox(.6,.6,.08,-w*.28,1.5,d/2+.04),lbox(.6,.6,.08,w*.28,1.5,d/2+.04)])}
+ function building(floors,cols,w,d){
+  const fh=1.2,h=floors*fh,p=[lbox(w,h,d,0,h/2,0)];
+  for(let f=0;f<floors;f++)for(let c=0;c<cols;c++){const x=(c-(cols-1)/2)*(w/cols),y=f*fh+.7;
+   p.push(lbox(.55,.5,.06,x,y,d/2+.03),lbox(.55,.5,.06,x,y,-d/2-.03))}
+  p.push(lbox(w+.1,.15,d+.1,0,h+.075,0));
+  return merge(p)}
+ reg('house','House',()=>house(3,2.5,3.5,1.6));
+ reg('apartment','Apartment building',()=>building(5,3,4,4));
+ reg('tower','Office tower',()=>building(12,2,3,3));
+ reg('warehouse','Warehouse',()=>merge([lbox(6,3,8,0,1.5,0),lbox(6.2,.2,8.2,0,3.1,0),lbox(2.4,2.4,.1,0,1.2,4.05)]));
+ reg('barn','Barn',()=>merge([lbox(4,3,6,0,1.5,0),roofGeo(4,6,1.6,3)]));
+ // construction materials
+ reg('brick','Brick',()=>lbox(.8,.3,.4,0,.15,0));
+ reg('brickwall','Brick wall',()=>{const p=[];for(let r=0;r<5;r++)for(let c=0;c<6;c++)p.push(lbox(.8,.3,.4,(c-2.5)*.82+(r%2?.41:0),r*.31+.15,0));return merge(p)});
+ reg('block','Concrete block',()=>lbox(.8,.4,.4,0,.2,0));
+ reg('cement','Cement bag',()=>merge([lbox(.6,.36,.22,0,.18,0),lbox(.62,.04,.24,0,.37,0)]));
+ reg('plank','Wood plank',()=>lbox(2.4,.12,.4,0,.06,0));
+ reg('beam','Wood beam',()=>lbox(3,.25,.25,0,.125,0));
+ reg('stack','Stacked lumber',()=>{const p=[];for(let i=0;i<4;i++)p.push(lbox(2.4,.12,.4,0,.06+i*.12,0));return merge(p)});
+ reg('ibeam','Steel I-beam',()=>{const s=new THREE.Shape();[[-.2,-.2],[.2,-.2],[.2,-.16],[.02,-.16],[.02,.16],[.2,.16],[.2,.2],[-.2,.2],[-.2,.16],[-.02,.16],[-.02,-.16],[-.2,-.16]].forEach((p,i)=>i?s.lineTo(p[0],p[1]):s.moveTo(p[0],p[1]));s.closePath();const g=new THREE.ExtrudeGeometry(s,{depth:3,bevelEnabled:false});g.center();return g});
+ reg('rebar','Rebar',()=>lcyl(.03,.03,3,0,1.5,0));
+ reg('sheet','Steel sheet',()=>lbox(2,.02,1,0,.01,0));
+ reg('column','Concrete column',()=>merge([lcyl(.2,.2,3,0,1.5,0),lbox(.5,.1,.5,0,3.05,0),lbox(.5,.1,.5,0,.05,0)]));
+ reg('stairs','Staircase',()=>{const p=[];for(let i=0;i<6;i++)p.push(lbox(1.2,.25*(i+1),.35,0,.25*(i+1)/2,i*.35));return merge(p)});
+ reg('ladder','Ladder',()=>{const p=[lbox(.06,3,.06,-.25,1.5,0),lbox(.06,3,.06,.25,1.5,0)];for(let i=0;i<8;i++)p.push(lbox(.5,.05,.05,0,.2+i*.35,0));return merge(p)});
+ reg('trafficcone','Traffic cone',()=>merge([lcyl(.08,.3,.8,0,.4,0),lbox(.6,.05,.6,0,.025,0)]));
+ reg('hardhat','Hard hat',()=>merge([new THREE.SphereGeometry(.2,20,10,0,Math.PI*2,0,Math.PI/2).translate(0,.4,0),lcyl(.27,.27,.03,0,.4,0)]));
+ reg('gravel','Gravel pile',()=>lcyl(0,.8,.6,0,.3,0,0,0,24));
+ reg('window','Window',()=>merge([lbox(1,1.2,.1,0,.6,0),lbox(.72,.92,.12,0,.6,0)]));
+ reg('door','Door',()=>lbox(.9,2,.08,0,1,0));
+ // furniture and nature
+ reg('table','Table',()=>merge([lbox(1.2,.06,.7,0,.75,0),lcyl(.03,.03,.72,-.55,.36,-.3),lcyl(.03,.03,.72,.55,.36,-.3),lcyl(.03,.03,.72,-.55,.36,.3),lcyl(.03,.03,.72,.55,.36,.3)]));
+ reg('chair','Chair',()=>merge([lbox(.5,.06,.5,0,.45,0),lbox(.5,.5,.06,0,.75,-.22),lcyl(.02,.02,.45,-.2,.225,.2),lcyl(.02,.02,.45,.2,.225,.2),lcyl(.02,.02,.45,-.2,.225,-.2),lcyl(.02,.02,.45,.2,.225,-.2)]));
+ reg('bed','Bed',()=>merge([lbox(1.5,.3,2,0,.25,0),lbox(1.4,.2,1.9,0,.45,0),lbox(.6,.12,.35,0,.6,-.8)]));
+ reg('sofa','Sofa',()=>merge([lbox(2,.4,.9,0,.25,0),lbox(2,.5,.25,0,.6,-.33),lbox(.2,.3,.9,-.9,.4,0),lbox(.2,.3,.9,.9,.4,0)]));
+ reg('lamp','Floor lamp',()=>merge([lcyl(.2,.2,.04,0,.02,0),lcyl(.02,.02,1.4,0,.75,0),lcyl(.25,.35,.4,0,1.5,0)]));
+ reg('tree','Tree',()=>merge([lcyl(.12,.18,1.4,0,.7,0),lsph(.8,0,2.0,0)]));
+ reg('car','Car',()=>merge([lbox(2.2,.6,1,0,.55,0),lbox(1.2,.5,.9,-.1,1.1,0),lcyl(.3,.3,.2,-.8,.3,.55,Math.PI/2),lcyl(.3,.3,.2,.8,.3,.55,Math.PI/2),lcyl(.3,.3,.2,-.8,.3,-.55,Math.PI/2),lcyl(.3,.3,.2,.8,.3,-.55,Math.PI/2)]));
+ // Library menu
+ const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Library';p.className='mpanel';
+ const groups=[['People',['person','man','woman','child']],['Animals',['dog','cat','horse','cow','pig','chicken','fish']],['Buildings',['house','apartment','tower','warehouse','barn']],['Construction',['brick','brickwall','block','cement','plank','beam','stack','ibeam','rebar','sheet','column','stairs','ladder','trafficcone','hardhat','gravel','window','door']],['Furniture & Nature',['table','chair','bed','sofa','lamp','tree','car']]];
+ groups.forEach(([g,keys])=>{const d=document.createElement('div');d.className='mh';d.textContent=g;p.appendChild(d);
+  keys.forEach(k=>{const x=document.createElement('button');x.textContent=LBL[k];x.onclick=()=>add(k);p.appendChild(x)})});
+ w.append(b,p);
+ top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o)w.classList.add('open')};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ p.addEventListener('click',()=>w.classList.remove('open'));
+})();
+// ==== MATERIALS: metals, woods and other surfaces ====
+(function(){
+ // [name, color, roughness, metalness]
+ const MATS=[
+  ['Metals',[['Stainless steel','#c9ced6',.3,1],['Carbon steel','#8a9099',.45,1],['Cast iron','#4a4f57',.7,.8],['Aluminum','#d8dde3',.25,1],['Brushed aluminum','#b9c0c8',.55,1],['Copper','#b87333',.3,1],['Brass','#c9a24b',.3,1],['Bronze','#8c6a3c',.4,1],['Gold','#d4af37',.2,1],['Silver','#c0c0c0',.2,1],['Chrome','#e6e9ee',.05,1],['Galvanized steel','#a9b4bf',.5,.8],['Zinc plated','#b9c4cf',.35,.9]]],
+  ['Wood / Brown',[['Oak','#b08a5a',.7,0],['Pine','#d2b07a',.75,0],['Walnut','#5c3b22',.65,0],['Mahogany','#7a3b26',.6,0],['Teak','#a0683a',.7,0],['Plywood','#c69c68',.8,0],['Bamboo','#d9c28e',.6,0],['Leather','#6b4226',.6,0]]],
+  ['Other',[['Concrete','#9e9e98',.9,0],['Brick','#a24a32',.9,0],['Clay / terracotta','#c46a43',.85,0],['Rubber','#1e1e1e',.9,0],['White plastic','#f2f2f2',.4,0]]]
+ ];
+ function apply(name,hex,r,m){
+  const list=group.size?[...group]:(sel?[sel]:[]);
+  if(!list.length){toast('Select a shape first');return}
+  list.forEach(o=>{o.material.color.set(hex);o.material.roughness=r;o.material.metalness=m;o.material.needsUpdate=true});
+  if(sel)sync();
+  commit(name+(list.length>1?' ('+list.length+' items)':''));
+  toast(name+' applied · '+shortDims(list[0]));
+ }
+ const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Materials';p.className='mpanel';
+ MATS.forEach(([g,items])=>{const d=document.createElement('div');d.className='mh';d.textContent=g;p.appendChild(d);
+  items.forEach(([n,hex,r,m])=>{const x=document.createElement('button');x.textContent=n;x.onclick=()=>apply(n,hex,r,m);p.appendChild(x)})});
+ w.append(b,p);
+ top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o)w.classList.add('open')};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ p.addEventListener('click',()=>w.classList.remove('open'));
+})();
+// ==== VEHICLES: motorcycle, tricycle, jeepney, jeep, bus, train, boats, planes and more ====
+(function(){
+ const vb=(w,h,d,x,y,z)=>new THREE.BoxGeometry(w,h,d).translate(x,y,z);
+ const vc=(rt,rb,h,x,y,z,rx,rz,seg)=>{const g=new THREE.CylinderGeometry(rt,rb,h,seg||20);if(rx)g.rotateX(rx);if(rz)g.rotateZ(rz);return g.translate(x,y,z)};
+ const vs=(r,x,y,z,sx,sy,sz)=>{const g=new THREE.SphereGeometry(r,20,12);g.scale(sx||1,sy||1,sz||1);return g.translate(x,y,z)};
+ const wh=(x,y,z,r,w)=>vc(r,r,w,x,y,z,Math.PI/2);            // wheel, axle along z
+ const reg=(key,label,fn)=>{G[key]=()=>fn();LBL[key]=label};
+ // two wheelers
+ reg('v_motorcycle','Motorcycle',()=>merge([wh(-.6,.35,0,.35,.12),wh(.6,.35,0,.35,.12),vb(.8,.22,.2,-.1,.55,0),vb(.4,.12,.25,-.4,.85,0),vb(.4,.2,.3,.15,.85,0),vb(.08,.6,.08,.5,.7,0),vb(.5,.03,.03,.5,1.05,0)]));
+ reg('v_bicycle','Bicycle',()=>merge([new THREE.TorusGeometry(.35,.03,8,24).translate(-.6,.35,0),new THREE.TorusGeometry(.35,.03,8,24).translate(.6,.35,0),vb(1.2,.04,.04,0,.45,0),vb(.04,.45,.04,-.2,.7,0),vb(.04,.4,.04,.45,.75,0),vb(.3,.05,.12,-.2,.95,0)]));
+ const tricyc=[wh(.9,.35,0,.35,.12),vb(.8,.22,.2,.2,.55,0),vb(.05,.5,.05,.9,.9,0),vb(1.3,.55,.7,-.3,.5,.75),wh(-.4,.3,.75,.3,.12),vb(1.4,.06,.9,-.3,1.1,.75)];
+ for(const x of[-.9,.3])for(const z of[.4,1.1])tricyc.push(vb(.05,.6,.05,x,.8,z));
+ reg('v_tricycle','Tricycle (sidecar)',()=>merge(tricyc));
+ // Philippine vehicles
+ const jeepP=[vb(3,.9,1.5,0,.9,0),vb(.8,.5,1.4,1.85,.75,0),vb(.05,.4,1.2,2.27,.8,0),vb(2.8,.05,1.5,0,1.95,0)];
+ for(const x of[-1.3,1.3])for(const z of[-.7,.7])jeepP.push(vb(.05,1.0,.05,x,1.4,z));
+ for(const x of[-1.1,1.1])for(const z of[-.78,.78])jeepP.push(wh(x,.35,z,.35,.25));
+ reg('v_jeepney','Jeepney (Philippine jeep)',()=>merge(jeepP));
+ reg('v_jeep','Jeep',()=>merge([vb(2.2,.5,1.5,0,.7,0),vb(.8,.5,1.4,1.0,.95,0),vb(1.0,.5,1.3,-.35,1.2,0),wh(.75,.35,.8,.35,.25),wh(.75,.35,-.8,.35,.25),wh(-.75,.35,.8,.35,.25),wh(-.75,.35,-.8,.35,.25)]));
+ const pick=[vb(2.8,.5,1.6,0,.8,0),vb(1.2,.7,1.5,.6,1.25,0),vb(1.6,.4,.05,-.7,1.15,.78),vb(1.6,.4,.05,-.7,1.15,-.78),vb(.05,.4,1.6,-1.5,1.15,0)];
+ for(const x of[-.9,1.0])for(const z of[-.8,.8])pick.push(wh(x,.4,z,.4,.25));
+ reg('v_pickup','Pickup truck',()=>merge(pick));
+ const van=[vb(3,1.5,1.6,0,1.05,0),vb(.5,.6,1.5,1.7,.9,0)];
+ for(const x of[-1,1])for(const z of[-.8,.8])van.push(wh(x,.38,z,.38,.25));
+ reg('v_van','Van',()=>merge(van));
+ // trucks and buses
+ const truck=[vb(1.0,1.1,1.6,1.5,1.1,0),vb(3,1.8,1.7,-.6,1.25,0),vb(4.2,.2,1.4,0,.5,0)];
+ for(const x of[1.5,-.9,-1.8])for(const z of[-.85,.85])truck.push(wh(x,.45,z,.45,.3));
+ reg('v_truck','Truck (cargo)',()=>merge(truck));
+ const bus=[vb(4.2,2.2,1.8,0,1.55,0),vb(4.3,.12,1.9,0,2.7,0)];
+ for(let i=0;i<5;i++){const x=-1.6+i*.8;for(const z of[-.92,.92])bus.push(vb(.55,.7,.04,x,1.75,z))}
+ for(const x of[-1.4,1.3])for(const z of[-.85,.85])bus.push(wh(x,.45,z,.45,.3));
+ reg('v_bus','Bus',()=>merge(bus));
+ // train: locomotive plus two coaches
+ const train=[vb(2.4,1.6,1.7,0,1.1,0),vb(1.2,1.8,1.7,-1.5,1.3,0),vc(.12,.18,.6,1.0,2.4,0)];
+ for(const cx of[3,6.2]){train.push(vb(2.8,1.6,1.7,cx,1.2,0),vb(2.8,.1,1.7,cx,2.05,0));
+  for(let j=0;j<4;j++){const x=cx-1+j*.65;train.push(vb(.5,.5,.04,x,1.4,.87),vb(.5,.5,.04,x,1.4,-.87))}
+  for(const xo of[-.9,.9])for(const z of[-.8,.8])train.push(wh(cx+xo,.45,z,.45,.25))}
+ for(const x of[-.8,.8])for(const z of[-.8,.8])train.push(wh(x,.45,z,.45,.25));
+ reg('v_train','Train',()=>merge(train));
+ // boats and ships
+ reg('v_boat','Motorboat',()=>merge([vs(1.2,0,.3,0,1,.35,.5),vb(.9,.6,.8,-.3,.9,0),vb(1,.05,.9,-.3,1.25,0)]));
+ reg('v_bangka','Bangka (outrigger boat)',()=>merge([vs(1.5,0,.35,0,1,.25,.28),lcyl2(.12,2.2,0,.45,-1.0),vb(.05,.4,.05,-.5,.4,-.6),vb(.05,.4,.05,.5,.4,-.6)]));
+ reg('v_sailboat','Sailboat',()=>merge([vs(1.2,0,.3,0,1,.35,.5),vc(.03,.03,2.6,0,1.6,0),vb(.04,1.8,1.0,0,1.6,0)]));
+ reg('v_ship','Ship / ferry',()=>merge([vb(4,.9,1.9,0,.45,0),vb(3,1.1,1.6,-.3,1.45,0),vb(2.2,.8,1.4,-.2,2.5,0),vc(.15,.2,.7,.2,3.2,0)]));
+ // air
+ reg('v_airplane','Airplane',()=>merge([vc(.25,.25,3.2,0,.9,0,0,Math.PI/2),vs(.25,1.6,.9,0),vb(.8,.05,3.2,0,.85,0),vb(.6,.6,.05,-1.4,1.3,0),vb(.5,.05,1.2,-1.4,.95,0)]));
+ reg('v_helicopter','Helicopter',()=>merge([vs(.8,0,1.0,0,1,.8,.8),vb(1.8,.15,.15,-1.5,1.0,0),vb(.12,.03,3.4,0,1.85,0),vc(.05,.05,.4,0,1.5,0),vb(1.6,.05,.05,0,.15,.4),vb(1.6,.05,.05,0,.15,-.4)]));
+ function lcyl2(r,h,x,y,z){return vc(r,r,h,x,y,z,0,Math.PI/2)} // cylinder lying along x
+ // menu
+ const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Vehicles';p.className='mpanel';
+ const groups=[['Two-wheelers',['v_motorcycle','v_bicycle','v_tricycle']],['Philippine vehicles',['v_jeepney','v_jeep','v_pickup','v_van','v_tricycle']],['Trucks & buses',['v_truck','v_bus','v_train']],['Boats & ships',['v_boat','v_bangka','v_sailboat','v_ship']],['Air',['v_airplane','v_helicopter']]];
+ const seen=new Set();
+ groups.forEach(([g,keys])=>{const ks=keys.filter(k=>!seen.has(k));if(!ks.length)return;const d=document.createElement('div');d.className='mh';d.textContent=g;p.appendChild(d);
+  ks.forEach(k=>{seen.add(k);const x=document.createElement('button');x.textContent=LBL[k];x.onclick=()=>add(k);p.appendChild(x)})});
+ w.append(b,p);
+ top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o)w.classList.add('open')};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ p.addEventListener('click',()=>w.classList.remove('open'));
+})();
+// ---- Menu dropdowns: anchor under their button, so the scrolling menu bar never clips them ----
+(function(){
+ const top=$('top');
+ const place=w=>{const p=w.querySelector('.mpanel'),btn=w.querySelector('.mbtn');if(!p||!btn)return;
+  const r=btn.getBoundingClientRect(),pw=p.offsetWidth||200;
+  p.style.left=Math.max(6,Math.min(r.left,innerWidth-pw-6))+'px'};
+ new MutationObserver(ms=>ms.forEach(m=>{const w=m.target;if(w.classList&&w.classList.contains('menu')&&w.classList.contains('open'))place(w)}))
+  .observe(top,{attributes:true,subtree:true,attributeFilter:['class']});
+ // keep the open menu aligned if the bar is scrolled sideways
+ top.addEventListener('scroll',()=>{const w=top.querySelector('.menu.open');if(w)place(w)},{passive:true});
+})();
+// ==== REAL-SIZE GUIDE: every shape shows mm, cm, m and ft (1 scene unit = 1 m) ====
+function dimsOf(o){const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const s=g.boundingBox.getSize(new THREE.Vector3());return [s.x*o.scale.x,s.y*o.scale.y,s.z*o.scale.z]}
+function fmtLen(m){return (m*1000).toFixed(0)+' mm · '+(m*100).toFixed(1)+' cm · '+m.toFixed(2)+' m · '+(m*3.28084).toFixed(2)+' ft'}
+function shortDims(o){if(!o)return '';const d=dimsOf(o);return (d[0]*100).toFixed(0)+' × '+(d[1]*100).toFixed(0)+' × '+(d[2]*100).toFixed(0)+' cm  ('+(d[0]*3.28084).toFixed(2)+' × '+(d[1]*3.28084).toFixed(2)+' × '+(d[2]*3.28084).toFixed(2)+' ft)'}
+const dimEl=document.createElement('div');dimEl.id='dims';dimEl.className='dims';
+$('panel').querySelector('.ph').after(dimEl);
+function updDims(){
+ if(!sel){dimEl.textContent='Select a shape to see its real size.';return}
+ const d=dimsOf(sel),L=['W','H','D'];
+ dimEl.innerHTML='<div class="dh">Real size</div>'+d.map((v,i)=>'<div><b>'+L[i]+'</b> '+fmtLen(v)+'</div>').join('');
+}
+const _upStat=upStat;
+upStat=function(){_upStat();updDims()};
+const _add=add;
+add=function(k,src){_add(k,src);if(!busy&&sel)toast(LBL[k]+' · '+shortDims(sel))};
+// ==== TYPE SIZE: type the exact length, width, height and other measures ====
+const SIZE_TYPES=['Haba','Lapad','Taas','Taba','Diyametro','Liit'];
+const UNIT_M={mm:.001,cm:.01,m:1,in:.0254,ft:.3048};
+const typeBox=document.createElement('div');typeBox.id='typesz';
+typeBox.innerHTML='<div class="dh">Type size</div>';
+const axIn={};
+[['X','Haba'],['Y','Taas'],['Z','Lapad']].forEach(([ax,def],i)=>{
+ const row=document.createElement('div');row.className='trow';
+ const nm=document.createElement('select');SIZE_TYPES.forEach(t=>{const o=document.createElement('option');o.textContent=t;nm.appendChild(o)});nm.value=def;
+ const val=document.createElement('input');val.type='number';val.step='any';val.min='0';val.placeholder='0';val.title=ax+' axis';
+ const un=document.createElement('select');Object.keys(UNIT_M).forEach(u=>{const o=document.createElement('option');o.textContent=u;un.appendChild(o)});un.value='cm';
+ const go=()=>setAxisSize(i,+val.value,UNIT_M[un.value]);
+ val.onchange=go;
+ val.onkeydown=e=>{if(e.key==='Enter'){go();val.blur()}};
+ un.onchange=()=>showAxis(i);
+ row.append(nm,val,un);typeBox.appendChild(row);
+ axIn[i]={val,un};
+});
+function showAxis(i){
+ if(!sel)return;
+ const a=axIn[i],u=UNIT_M[a.un.value],v=dimsOf(sel)[i]/u;
+ a.val.value=v.toFixed(u<.01?0:u<1?1:2);
+}
+function setAxisSize(i,v,f){
+ if(!sel){toast('Select a shape first');showAxis(i);return}
+ const target=v*f;
+ if(!(target>0)){showAxis(i);return}
+ const g=sel.geometry;if(!g.boundingBox)g.computeBoundingBox();
+ const local=g.boundingBox.getSize(new THREE.Vector3()).getComponent(i);
+ if(!(local>0)){toast('This shape cannot be resized on that axis');return}
+ sel.scale.setComponent(i,target/local);
+ sync();
+ [0,1,2].forEach(showAxis);
+ commit('Size '+sel.userData.name);
+ toast('Size set · '+shortDims(sel));
+}
+dimEl.after(typeBox);
+(function typeLoop(){
+ if(sel)[0,1,2].forEach(i=>{if(document.activeElement!==axIn[i].val)showAxis(i)});
+ requestAnimationFrame(typeLoop);
+})();
+// ==== SIZE TAGS: the measurement is written on each shape in the scene ====
+let tagsOn=(localStorage.getItem('vanlyn3d-tags')!=='off');
+const tagsEl=document.createElement('div');tagsEl.id='tags';document.body.appendChild(tagsEl);
+const tagMap=new Map();
+const cmTxt=d=>(d[0]*100).toFixed(0)+' × '+(d[1]*100).toFixed(0)+' × '+(d[2]*100).toFixed(0)+' cm';
+function fullTxt(o){const d=dimsOf(o);
+ return '<b>'+cmTxt(d)+'</b><br>'+d.map(v=>(v*1000).toFixed(0)).join(' × ')+' mm<br>'+d.map(v=>v.toFixed(2)).join(' × ')+' m<br>'+d.map(v=>(v*3.28084).toFixed(2)).join(' × ')+' ft'}
+function updTags(){
+ if(!tagsOn){tagsEl.style.display='none';return}
+ tagsEl.style.display='';
+ const alive=new Set();
+ objs.forEach(o=>{
+  if(!o.visible)return;
+  alive.add(o);
+  let t=tagMap.get(o);
+  if(!t){t=document.createElement('div');t.className='tag';tagsEl.appendChild(t);tagMap.set(o,t)}
+  const isSel=o===sel;
+  t.classList.toggle('sel',isSel);
+  const html=isSel?fullTxt(o):cmTxt(dimsOf(o));
+  if(t._h!==html){t.innerHTML=html;t._h=html}
+  const b=new THREE.Box3().setFromObject(o);
+  const c=new THREE.Vector3((b.min.x+b.max.x)/2,b.max.y,(b.min.z+b.max.z)/2).project(C);
+  t.style.display=c.z>1?'none':'block';
+  t.style.left=scr(c)[0]+'px';
+  t.style.top=(scr(c)[1]-(isSel?8:4))+'px';
+ });
+ tagMap.forEach((t,o)=>{if(!alive.has(o)){t.remove();tagMap.delete(o)}});
+}
+(function tagLoop(){updTags();requestAnimationFrame(tagLoop)})();
+// toggle in the Show/Hide menu
+(function(){
+ const m=[...document.querySelectorAll('#top .menu')].find(x=>x.querySelector('.mbtn').textContent==='Show/Hide');
+ if(!m)return;
+ const b=document.createElement('button');
+ const paint=()=>{b.textContent='Size tags';b.classList.toggle('on',tagsOn)};
+ b.onclick=e=>{e.stopPropagation();tagsOn=!tagsOn;try{localStorage.setItem('vanlyn3d-tags',tagsOn?'on':'off')}catch(_){}paint()};
+ paint();
+ m.querySelector('.mpanel').appendChild(b);
+})();
+// ==== DIMENSION LINES: drawn on the selected shape and redrawn on every edit ====
+let dimLinesOn=(localStorage.getItem('vanlyn3d-dimlines')!=='off');
+const dimGroup=new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({color:0xffb020,depthTest:false,transparent:true}));
+dimGroup.renderOrder=8;dimGroup.frustumCulled=false;dimGroup.visible=false;S.add(dimGroup);
+const dimLabels=[0,1,2].map(()=>{const d=document.createElement('div');d.className='dimlab';tagsEl.appendChild(d);return d});
+let dimKey='',dimPts=[];
+const dimTxt=m=>(m*100).toFixed(0)+' cm · '+(m*3.28084).toFixed(2)+' ft';
+function buildDimLines(b){
+ const mn=b.min,mx=b.max,size=new THREE.Vector3().subVectors(mx,mn);
+ const big=Math.max(size.x,size.y,size.z);
+ const o=Math.max(.15,big*.08),t=Math.max(.04,big*.03);
+ const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+ const P=[];const seg=(a,c)=>P.push(a.x,a.y,a.z,c.x,c.y,c.z);
+ const tick=(p,d)=>{const q=d.clone().normalize().multiplyScalar(t);seg(p.clone().sub(q),p.clone().add(q))};
+ // X: along the top-front edge
+ const yX=mx.y+o,zX=mx.z+o;
+ seg(V(mn.x,mx.y,mx.z),V(mn.x,yX,zX));seg(V(mx.x,mx.y,mx.z),V(mx.x,yX,zX));
+ seg(V(mn.x,yX,zX),V(mx.x,yX,zX));
+ tick(V(mn.x,yX,zX),V(0,1,1));tick(V(mx.x,yX,zX),V(0,1,1));
+ // Y: along the right-front edge
+ const xY=mx.x+o,zY=mx.z+o;
+ seg(V(mx.x,mn.y,mx.z),V(xY,mn.y,zY));seg(V(mx.x,mx.y,mx.z),V(xY,mx.y,zY));
+ seg(V(xY,mn.y,zY),V(xY,mx.y,zY));
+ tick(V(xY,mn.y,zY),V(1,0,1));tick(V(xY,mx.y,zY),V(1,0,1));
+ // Z: along the right-top edge
+ const xZ=mx.x+o,yZ=mx.y+o;
+ seg(V(mx.x,mx.y,mn.z),V(xZ,yZ,mn.z));seg(V(mx.x,mx.y,mx.z),V(xZ,yZ,mx.z));
+ seg(V(xZ,yZ,mn.z),V(xZ,yZ,mx.z));
+ tick(V(xZ,yZ,mn.z),V(1,0,0));tick(V(xZ,yZ,mx.z),V(1,0,0));
+ dimGroup.geometry.dispose();
+ dimGroup.geometry=new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+ dimPts=[
+  {p:V((mn.x+mx.x)/2,yX,zX),t:dimTxt(size.x)},
+  {p:V(xY,(mn.y+mx.y)/2,zY),t:dimTxt(size.y)},
+  {p:V(xZ,yZ,(mn.z+mx.z)/2),t:dimTxt(size.z)}
+ ];
+}
+function updDimLines(){
+ if(!dimLinesOn||!sel||!sel.visible){
+  dimGroup.visible=false;dimLabels.forEach(d=>d.style.display='none');dimKey='';return;
+ }
+ const b=new THREE.Box3().setFromObject(sel);
+ const key=[b.min.x,b.min.y,b.min.z,b.max.x,b.max.y,b.max.z].map(v=>v.toFixed(3)).join(',');
+ if(key!==dimKey){dimKey=key;buildDimLines(b)}
+ dimGroup.visible=true;
+ dimPts.forEach((d,i)=>{
+  const el=dimLabels[i],v=d.p.clone().project(C);
+  if(v.z>1){el.style.display='none';return}
+  el.style.display='block';el.textContent=d.t;
+  el.style.left=scr(v)[0]+'px';
+  el.style.top=scr(v)[1]+'px';
+ });
+}
+(function dimLoop(){updDimLines();requestAnimationFrame(dimLoop)})();
+// toggle in the Show/Hide menu
+(function(){
+ const m=[...document.querySelectorAll('#top .menu')].find(x=>x.querySelector('.mbtn').textContent==='Show/Hide');
+ if(!m)return;
+ const b=document.createElement('button');
+ const paint=()=>{b.textContent='Dimension lines';b.classList.toggle('on',dimLinesOn)};
+ b.onclick=e=>{e.stopPropagation();dimLinesOn=!dimLinesOn;try{localStorage.setItem('vanlyn3d-dimlines',dimLinesOn?'on':'off')}catch(_){}dimKey='';paint()};
+ paint();
+ m.querySelector('.mpanel').appendChild(b);
+})();
+// ==== WORK AREA: the 3D view fills the space left after the docks, so nothing covers the model ====
+var _fitKey='';
+function fitView(){
+ const b=document.body;
+ const topH=b.classList.contains('h-top')?0:$('top').offsetHeight;
+ const addW=(b.classList.contains('h-add')||b.classList.contains('noadd'))?0:$('add').offsetWidth;
+ const statH=b.classList.contains('h-stat')?0:$('stat').offsetHeight;
+ const pn=$('panel'),panH=(pn.style.display==='block'&&!b.classList.contains('h-panel'))?pn.offsetHeight:0;
+ const sd=$('side'),sideW=(sd.style.display==='block'&&!b.classList.contains('h-side'))?sd.offsetWidth:0;
+ const key=[topH,addW,statH,panH,sideW,innerWidth,innerHeight].join(',');
+ if(key===_fitKey)return;
+ _fitKey=key;
+ let W=innerWidth-addW-sideW,H=innerHeight-topH-statH-panH;
+ if(W<120)W=innerWidth;   // too narrow for the docks: let the view use the whole screen
+ if(H<120)H=innerHeight;
+ Object.assign(cv.style,{position:'fixed',display:'block',zIndex:'0',left:addW+'px',top:topH+'px',width:W+'px',height:H+'px',right:'auto',bottom:'auto'});
+ const w=W,h=H;
+ R.setSize(w,h,false);C.aspect=w/h;C.updateProjectionMatrix();
+}
+// screen position of a projected point (inside the work area)
+function scr(v){const r=cv.getBoundingClientRect();return [r.left+(v.x+1)/2*r.width,r.top+(1-v.y)/2*r.height]}
+addEventListener('resize',fitView);
+const _upStat2=upStat;
+upStat=function(){_upStat2();fitView()};
+// ==== FILE SAVE / OPEN: projects are saved as Vanlyn3d_<date>.json files ====
+function buildProj(){
+ const d=snapOf(),geo={};
+ d.forEach(o=>{if(/^(c|imp|img)\d+$/.test(o.k)&&!geo[o.k]){const g=G[o.k]();geo[o.k]=[Array.from(g.attributes.position.array,v=>+v.toFixed(4)),Array.from(g.attributes.normal.array,v=>+v.toFixed(3)),g.attributes.color?Array.from(g.attributes.color.array,v=>+v.toFixed(3)):null]}});
+ return {v:1,app:'Vanlyn3d',d,geo,cid,cnt};
+}
+function applyProj(p){
+ for(const k in p.geo){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p.geo[k][0],3));g.setAttribute('normal',new THREE.Float32BufferAttribute(p.geo[k][1],3));if(p.geo[k][2])g.setAttribute('color',new THREE.Float32BufferAttribute(p.geo[k][2],3));G[k]=()=>g.clone();LBL[k]='Combined'}
+ cid=Math.max(cid,p.cid||0);Object.assign(cnt,p.cnt||{});
+ hist=hist.slice(0,hi+1);hist.push({l:'Open file',d:p.d,sel:-1});hi=hist.length-1;restore(hi);
+}
+function fileStamp(){const t=new Date(),z=n=>String(n).padStart(2,'0');return t.getFullYear()+'-'+z(t.getMonth()+1)+'-'+z(t.getDate())+'_'+z(t.getHours())+z(t.getMinutes())}
+async function saveFile(){
+ const json=JSON.stringify(buildProj());
+ try{localStorage.setItem(PKEY,json)}catch(_){}
+ const name='Vanlyn3D_'+fileStamp()+'.json';
+ const blob=new Blob([json],{type:'application/json'});
+ // desktop browsers: let the user pick the folder
+ if(window.showSaveFilePicker){
+  try{
+   const h=await showSaveFilePicker({suggestedName:name,types:[{description:'Vanlyn3D project',accept:{'application/json':['.json']}}]});
+   const w=await h.createWritable();await w.write(blob);await w.close();
+   toast('Saved · '+h.name);return;
+  }catch(e){if(e&&e.name==='AbortError')return}
+ }
+ // phones and others: downloads to the device's storage (Downloads folder)
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);a.download=name;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+ toast('Saved: '+name+' (check Downloads)');
+}
+function openFile(){
+ const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
+ inp.onchange=()=>{
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{try{const p=JSON.parse(r.result);if(!Array.isArray(p.d))throw 0;applyProj(p);toast('Opened · '+f.name)}catch(e){toast('Not a Vanlyn3D file')}};
+  r.readAsText(f);
+ };
+ inp.click();
+}
+$('save').onclick=saveFile;
+$('open').onclick=openFile;
+// ==== IMPORT / EXPORT: STL and OBJ files, so models move between this app and other 3D apps ====
+// Export: STL is written in millimetres, Z-up (slicers and Blender default); OBJ is in metres, Y-up.
+function exportList(selOnly){
+ if(selOnly)return (group.size?[...group]:(sel?[sel]:[])).filter(o=>o.visible);
+ return objs.filter(o=>o.visible);
+}
+function worldTris(o){
+ o.updateMatrixWorld(true);
+ let g=o.geometry;g=g.index?g.toNonIndexed():g;
+ const a=g.attributes.position.array,m=o.matrixWorld,v=new THREE.Vector3(),out=new Float32Array(a.length);
+ for(let i=0;i<a.length;i+=3){v.set(a[i],a[i+1],a[i+2]).applyMatrix4(m);out[i]=v.x;out[i+1]=v.y;out[i+2]=v.z}
+ return out;
+}
+function downloadText(name,text,type){
+ const blob=new Blob([text],{type});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+function toSTL(list,name){
+ const L=['solid '+name];
+ const A=new THREE.Vector3(),B=new THREE.Vector3(),C2=new THREE.Vector3(),N=new THREE.Vector3(),E1=new THREE.Vector3(),E2=new THREE.Vector3();
+ list.forEach(o=>{
+  const p=worldTris(o);
+  for(let i=0;i<p.length;i+=9){
+   // Y-up metres -> Z-up millimetres
+   const Q=[0,1,2].map(k=>[p[i+3*k]*1000,-p[i+3*k+2]*1000,p[i+3*k+1]*1000]);
+   A.set(...Q[0]);B.set(...Q[1]);C2.set(...Q[2]);
+   E1.subVectors(B,A);E2.subVectors(C2,A);N.crossVectors(E1,E2).normalize();
+   L.push(' facet normal '+N.x+' '+N.y+' '+N.z,'  outer loop');
+   Q.forEach(q=>L.push('   vertex '+q[0]+' '+q[1]+' '+q[2]));
+   L.push('  endloop',' endfacet');
+  }
+ });
+ L.push('endsolid '+name);
+ return L.join('\n');
+}
+function toOBJ(list){
+ const L=['# Vanlyn3d export'];let base=0;
+ list.forEach((o,k)=>{
+  const p=worldTris(o);
+  L.push('o '+((o.userData.name||('object'+(k+1))).replace(/\s+/g,'_')));
+  for(let i=0;i<p.length;i+=3)L.push('v '+p[i]+' '+p[i+1]+' '+p[i+2]);
+  const tris=p.length/9;
+  for(let t=0;t<tris;t++){const b=base+t*3+1;L.push('f '+b+' '+(b+1)+' '+(b+2))}
+  base+=p.length/3;
+ });
+ return L.join('\n');
+}
+function exportModel(kind,selOnly){
+ const list=exportList(selOnly);
+ if(!list.length){toast('Nothing to export');return}
+ const stamp=fileStamp();
+ if(kind==='stl'){
+  downloadText('Vanlyn3D_'+stamp+'.stl',toSTL(list,'Vanlyn3D'),'model/stl');
+  toast('Exported '+list.length+' item(s) as STL (mm)');
+ }else{
+  downloadText('Vanlyn3D_'+stamp+'.obj',toOBJ(list),'text/plain');
+  toast('Exported '+list.length+' item(s) as OBJ (m)');
+ }
+}
+// Import
+let impN=0;
+function parseSTL(buf){
+ const dv=new DataView(buf),pos=[];
+ const isBinary=buf.byteLength>=84&&(84+50*dv.getUint32(80,true))===buf.byteLength;
+ if(isBinary){
+  const n=dv.getUint32(80,true);
+  for(let t=0;t<n;t++){const o=84+t*50;for(let k=0;k<9;k++)pos.push(dv.getFloat32(o+12+k*4,true))}
+ }else{
+  const s=new TextDecoder().decode(buf),re=/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g;let m;
+  while((m=re.exec(s)))pos.push(+m[1],+m[2],+m[3]);
+ }
+ // Z-up millimetres -> Y-up metres
+ const arr=new Float32Array(pos.length);
+ for(let i=0;i<pos.length;i+=3){arr[i]=pos[i]/1000;arr[i+1]=pos[i+2]/1000;arr[i+2]=-pos[i+1]/1000}
+ return arr;
+}
+function parseOBJ(text){
+ const vs=[],fs=[];
+ text.split(/\r?\n/).forEach(line=>{
+  const p=line.trim().split(/\s+/);
+  if(p[0]==='v'){vs.push(+p[1],+p[2],+p[3])}
+  else if(p[0]==='f'){
+   const idx=p.slice(1).map(t=>{const i=parseInt(t,10);return i<0?vs.length/3+i:i-1});
+   for(let k=1;k+1<idx.length;k++)fs.push(idx[0],idx[k],idx[k+1]);
+  }
+ });
+ const arr=new Float32Array(fs.length*3);
+ fs.forEach((vi,j)=>{arr[j*3]=vs[vi*3];arr[j*3+1]=vs[vi*3+1];arr[j*3+2]=vs[vi*3+2]});
+ return arr;
+}
+function addImported(name,arr){
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(arr,3));
+ g.computeVertexNormals();
+ g.computeBoundingBox();
+ const c=new THREE.Vector3();g.boundingBox.getCenter(c);g.translate(-c.x,-c.y,-c.z);
+ const key='imp'+(++impN);
+ G[key]=()=>g.clone();
+ LBL[key]=name.replace(/\.(stl|obj)$/i,'');
+ add(key);
+}
+function importModel(){
+ const inp=document.createElement('input');inp.type='file';inp.accept='.stl,.obj';
+ inp.onchange=()=>{
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const isStl=/\.stl$/i.test(f.name);
+  const r=new FileReader();
+  r.onload=()=>{
+   try{
+    const arr=isStl?parseSTL(r.result):parseOBJ(r.result);
+    if(!arr.length)throw 0;
+    addImported(f.name,arr);
+    toast('Imported · '+f.name);
+   }catch(e){toast('Could not import this file')}
+  };
+  if(isStl)r.readAsArrayBuffer(f);else r.readAsText(f);
+ };
+ inp.click();
+}
+// menu
+(function(){
+ const top=$('top'),w=document.createElement('div'),b=document.createElement('button'),p=document.createElement('div');
+ w.className='menu';b.className='mbtn';b.textContent='Import / Export';p.className='mpanel';
+ const it=(t,f)=>{const x=document.createElement('button');x.textContent=t;x.onclick=f;p.appendChild(x)};
+ const hd=t=>{const d=document.createElement('div');d.className='mh';d.textContent=t;p.appendChild(d)};
+ hd('Project file');
+ it('Save project file (.json)',saveFile);
+ it('Open project file (.json)',openFile);
+ hd('Import');
+ it('Import STL or OBJ',importModel);
+ hd('Export all visible');
+ it('Export STL (mm, for 3D printing)',()=>exportModel('stl',false));
+ it('Export OBJ (m)',()=>exportModel('obj',false));
+ hd('Export selected');
+ it('Export selected as STL',()=>exportModel('stl',true));
+ it('Export selected as OBJ',()=>exportModel('obj',true));
+ w.append(b,p);
+ top.insertBefore(w,top.querySelector('.grow'));
+ b.onclick=e=>{e.stopPropagation();const o=w.classList.contains('open');document.querySelectorAll('.menu.open').forEach(m=>m.classList.remove('open'));if(!o)w.classList.add('open')};
+ document.addEventListener('pointerdown',e=>{if(!w.contains(e.target))w.classList.remove('open')});
+ p.addEventListener('click',()=>w.classList.remove('open'));
+})();
+// ==== IMAGE TO 3D: an uploaded picture becomes a colored relief (brighter areas rise higher) ====
+// Note: this turns the picture's light and colors into a 3D surface. It is not a full 3D reconstruction of the object.
+function imageRelief(im,N,depth,widthM){
+ const aspect=im.height/im.width;
+ const W=N,H=Math.max(2,Math.round(N*aspect));
+ const cv2=document.createElement('canvas');cv2.width=W;cv2.height=H;
+ const cx=cv2.getContext('2d',{willReadFrequently:true});
+ cx.drawImage(im,0,0,W,H);
+ const px=cx.getImageData(0,0,W,H).data;
+ const D=widthM*aspect,base=depth*.2;
+ const vert=(i,j)=>{
+  const k=(j*W+i)*4,r=px[k]/255,g=px[k+1]/255,b=px[k+2]/255,L=.299*r+.587*g+.114*b;
+  return {x:-widthM/2+i*widthM/(W-1),y:base+depth*L,z:-D/2+j*D/(H-1),c:[r,g,b]};
+ };
+ const bot=p=>({x:p.x,y:0,z:p.z,c:p.c});
+ const P=[],C=[];
+ const put=v=>{P.push(v.x,v.y,v.z);C.push(v.c[0],v.c[1],v.c[2])};
+ const tri=(a,b,c)=>{put(a);put(b);put(c)};
+ // top relief
+ for(let j=0;j<H-1;j++)for(let i=0;i<W-1;i++){
+  const a=vert(i,j),b=vert(i+1,j),c=vert(i,j+1),d=vert(i+1,j+1);
+  tri(a,c,b);tri(b,c,d);
+ }
+ // base and side walls, so the piece is a closed solid
+ const bc=[.25,.25,.28];
+ const g00={x:-widthM/2,y:0,z:-D/2,c:bc},g10={x:widthM/2,y:0,z:-D/2,c:bc},g01={x:-widthM/2,y:0,z:D/2,c:bc},g11={x:widthM/2,y:0,z:D/2,c:bc};
+ tri(g00,g01,g10);tri(g10,g01,g11);
+ const wall=(p1,p2)=>{const b1=bot(p1),b2=bot(p2);tri(p1,b2,p2);tri(p1,b1,b2)};
+ const edge=pts=>{for(let k=0;k<pts.length-1;k++)wall(pts[k],pts[k+1])};
+ const row=j=>{const r=[];for(let i=0;i<W;i++)r.push(vert(i,j));return r};
+ const col=i=>{const r=[];for(let j=0;j<H;j++)r.push(vert(i,j));return r};
+ edge(row(0));edge(row(H-1));edge(col(0));edge(col(W-1));
+ const g=new THREE.BufferGeometry();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+ g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+ g.computeVertexNormals();
+ return g;
+}
+let imgN=0;
+function importImage(){
+ const inp=document.createElement('input');inp.type='file';
+ // list the file types too, so the phone's file browser (internal storage) is offered, not only the gallery
+ inp.accept='image/*,.jpg,.jpeg,.png,.webp,.bmp,.gif';
+ inp.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';
+ document.body.appendChild(inp);
+ const handle=()=>{
+  toast('Loading picture...');
+  const f=inp.files&&inp.files[0];
+  if(!f){toast('No picture selected');return}
+  inp.value='';
+  const url=URL.createObjectURL(f);
+  const im=new Image();
+  im.onload=()=>{
+   try{
+    const geo=imageRelief(im,96,.25,2);
+    const key='img'+(++imgN);
+    G[key]=()=>geo.clone();
+    LBL[key]='Image 3D · '+f.name.replace(/\.[^.]+$/,'');
+    add(key);
+    toast('Picture turned into 3D · change its size in Type size');
+   }catch(e){toast('Picture error: '+((e&&e.message)||e))}
+   URL.revokeObjectURL(url);
+  };
+  im.onerror=()=>{toast('Not a valid picture');URL.revokeObjectURL(url)};
+  im.src=url;
+ };
+ inp.onchange=handle;
+ inp.click();
+}
+// image objects keep their picture colors (add() creates a fresh material, so turn vertex colors on here)
+const _add4=add;
+add=function(k,src){
+ _add4(k,src);
+ if(sel&&sel.geometry.attributes.color){sel.material.vertexColors=true;sel.material.color.set(0xffffff);sel.material.needsUpdate=true}
+};
+// shortcut button at the top of the left toolbar
+(function(){
+ const b=document.createElement('button');
+ b.title='Upload a picture and turn it into 3D';
+ b.innerHTML='<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-8 8"/></svg><span>Upload image</span>';
+ b.onclick=importImage;
+ $('add').prepend(b);
+})();
+// menu item in Import / Export
+(function(){
+ const m=[...document.querySelectorAll('#top .menu')].find(x=>x.querySelector('.mbtn').textContent==='Import / Export');
+ if(!m)return;
+ const hd=document.createElement('div');hd.className='mh';hd.textContent='Picture';
+ const b=document.createElement('button');b.textContent='Picture to 3D (relief)';
+ b.onclick=importImage;
+ m.querySelector('.mpanel').append(hd,b);
+})();
+// ---- Move the arrow pad into the inspector (layout wrapper) ----
+(function(){
+ const P=$('panel'),body=document.createElement('div');body.className='pbody';
+ [...P.children].forEach(c=>{if(!c.classList.contains('ph'))body.appendChild(c)});
+ P.appendChild(body);
+ body.prepend($('dpad'));
+})();
+</script></body></html>
