@@ -1,41 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head>
-<script>
-// Native Android save bridge
-(function(){
-  if (window.VanlynAndroid && !window.showSaveFilePicker) {
-    window.showSaveFilePicker = async function(options) {
-      const suggested = (options && options.suggestedName) || 'Vanlyn3D-project.json';
-      return { name: suggested, createWritable: async function() {
-        return { write: async function(blob) {
-          const dataUrl = await new Promise((resolve, reject) => {
-            const reader = new FileReader(); reader.onload = () => resolve(reader.result);
-            reader.onerror = reject; reader.readAsDataURL(blob);
-          });
-          window.VanlynAndroid.saveFileMime(suggested, dataUrl, 'application/json');
-        }, close: async function() {} };
-      }};
-    };
-  }
-})();
-</script><script>
-// Native Android download shim: <a download> + blob URLs do nothing in WebView.
-(function(){
-  if(!window.VanlynAndroid) return;
-  var blobs={}, orig=URL.createObjectURL.bind(URL);
-  URL.createObjectURL=function(b){var u=orig(b);blobs[u]=b;return u};
-  var click=HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click=function(){
-    if(this.hasAttribute('download') && blobs[this.href]){
-      var b=blobs[this.href], name=this.getAttribute('download')||'Vanlyn3D-file', r=new FileReader();
-      r.onload=function(){window.VanlynAndroid.saveFileMime(name,r.result,b.type||'application/octet-stream')};
-      r.readAsDataURL(b); return;
-    }
-    return click.apply(this,arguments);
-  };
-})();
-</script>
-<meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vanlyn3D modeling</title>
 <link rel="manifest" href="manifest.json">
@@ -43,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<script>if(location.protocol!=="file:" && location.protocol!=="content:" && "serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
+<script>if("serviceWorker" in navigator){addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})})}</script>
 <style>
 :root{--bg:#eef1f5;--panel:#ffffffee;--fg:#1b2230;--mut:#6b7686;--acc:#2f80ff;--bd:#d5dbe4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161a22;--panel:#232a36ee;--fg:#e8edf5;--mut:#98a3b5;--bd:#37404f}}
@@ -224,4 +188,19 @@ body{background:var(--pro-bg)!important;font-family:Inter,system-ui,-apple-syste
 #top .sep{background:var(--pro-line)}
 /* left tool dock */
 #add{position:fixed!important;left:0!important;right:auto!important;top:40px!important;bottom:26px!important;width:72px!important;max-height:none!important;height:auto!important;margin:0!important;padding:6px 4px!important;border-radius:0!important;border:0!important;border-right:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;flex-direction:column!important;gap:2px!important;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;transform:none!important;z-index:10}
-#add.r{left:0!important;right:auto!i
+#add.r{left:0!important;right:auto!important}
+#flip{display:none!important}
+#add button{background:transparent!important;color:var(--pro-mut)!important;border:0!important;border-radius:6px!important;box-shadow:none!important;min-height:0!important;padding:6px 2px 5px!important;font-size:9.5px!important;line-height:1.1!important;width:100%}
+#add button:hover{background:var(--pro-hov)!important;color:var(--pro-fg)!important}
+#add button:active,#add button.on{background:var(--pro-acc)!important;color:#fff!important}
+#add svg{width:20px!important;height:20px!important;margin:0 auto}
+/* right inspector (properties) */
+#panel{position:fixed!important;left:auto!important;right:0!important;top:40px!important;bottom:26px!important;width:250px!important;max-height:none!important;min-height:0!important;margin:0!important;padding:0 10px 12px!important;border-radius:0!important;border:0!important;border-left:1px solid var(--pro-line)!important;background:var(--pro-panel)!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;overflow-y:auto;transform:none!important;z-index:10}
+#panel.min .row,#panel.min .acts{display:block!important}
+#panel .ph{position:sticky;top:0;background:var(--pro-panel);margin:0 -10px 8px;padding:10px;border-bottom:1px solid var(--pro-line);cursor:default}
+#panel .ph::after{content:none!important}
+#panel .ph small{color:var(--pro-mut)}
+#panel .sec{color:var(--pro-mut);margin-top:12px}
+#panel .row{grid-template-columns:52px 26px 1fr 26px 44px;color:var(--pro-fg)}
+#panel .row span{color:var(--pro-mut)}
+#panel button{b
