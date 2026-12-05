@@ -368,6 +368,16 @@ body.h-panel #side{right:0!important}
 #lay select{flex:1;min-width:0;font:inherit;font-size:14px;padding:9px;border-radius:9px;border:0;background:#fff;color:#111}
 .lyp{display:grid;grid-template-columns:auto 34px 1fr 34px;gap:8px;align-items:center;margin-top:8px;font-size:13px}
 #lay .lyp button{width:34px;height:34px;border-radius:50%;background:#0b0e14;color:#fff;min-height:0;padding:0;font-size:18px;box-shadow:none}
+/* ---- Show/Hide fix: hidden docks give their space back ---- */
+body.noadd #add,body.h-add #add{display:none!important}
+body.noadd #panel,body.h-add #panel{left:0!important}
+body.noadd #stat,body.h-add #stat{left:0!important}
+body.noadd #gizmo,body.h-add #gizmo{left:12px!important}
+body.h-top #add{top:0!important}
+body.h-top #side{top:44px!important}
+body.h-top #gizmo{top:12px!important}
+body.h-stat #add{bottom:0!important}
+body.h-stat #panel{bottom:env(safe-area-inset-bottom,0px)!important}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div class="bar" id="top"><div class="brand"><svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><polygon points="32,6 56,20 32,34 8,20" fill="#8fbfff"/><polygon points="8,20 32,34 32,58 8,44" fill="#3b82f6"/><polygon points="56,20 32,34 32,58 56,44" fill="#6366f1"/></svg>Vanlyn3D modeling</div><span><button id="save">Save</button> <button id="open">Open</button> <button id="views">Views</button> <button id="autov" class="on">Auto</button> <button id="undo">↶</button> <button id="redo">↷</button> <button id="bItems">Items</button> <button id="bHist">History</button> <button id="tTools" class="on">Tools</button> <button id="tPad" class="on">Pad</button> <button id="snap" class="on">Snap</button> <button id="clr">Clear</button></span></div>
