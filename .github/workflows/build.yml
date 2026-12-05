@@ -5,12 +5,53 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: Assemble Android project
+        run: |
+          ls -la
+          mkdir -p proj/app
+          if [ -f app/src/main/assets/index.html ]; then
+            echo "Using app/src folder"
+            cp -r app/src proj/app/
+          else
+            echo "Using flat files"
+            mkdir -p proj/app/src/main/java/com/vanlyn/modeling proj/app/src/main/assets proj/app/src/main/res/values
+            cp MainActivity.java proj/app/src/main/java/com/vanlyn/modeling/
+            cp AndroidManifest.xml proj/app/src/main/
+            cp styles.xml proj/app/src/main/res/values/
+            cp index.html proj/app/src/main/assets/
+          fi
+          if [ -f three.min.js ]; then cp three.min.js proj/app/src/main/assets/; fi
+          SIZE=$(wc -c < proj/app/src/main/assets/index.html)
+          echo "index.html size: $SIZE bytes"
+          if [ "$SIZE" -lt 50000 ]; then echo "ERROR: index.html is the placeholder or too small. Upload the real 122 KB index.html."; exit 1; fi
+          cat > proj/settings.gradle <<'E'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          rootProject.name = "Vanlyn3D"
+          include ':app'
+          E
+          cat > proj/build.gradle <<'E'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          E
+          echo "android.useAndroidX=true" > proj/gradle.properties
+          cat > proj/app/build.gradle <<'E'
+          plugins { id 'com.android.application' }
+          android {
+            namespace 'com.vanlyn.modeling'
+            compileSdk 34
+            defaultConfig { applicationId 'com.vanlyn.modeling'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+          }
+          E
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - name: Accept Android licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.7 }
-      - run: gradle assembleDebug --console=plain
+      - name: Build
+        working-directory: proj
+        run: gradle assembleDebug --console=plain
       - uses: actions/upload-artifact@v4
-        with: { name: Vanlyn3D-apk, path: app/build/outputs/apk/debug/app-debug.apk }
+        with: { name: Vanlyn3D-apk, path: proj/app/build/outputs/apk/debug/app-debug.apk }
+        
