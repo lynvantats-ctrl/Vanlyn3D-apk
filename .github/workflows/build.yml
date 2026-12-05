@@ -23,15 +23,14 @@ jobs:
           MANI=$(pick AndroidManifest.xml app/src/main/AndroidManifest.xml)
           STYL=$(pick styles.xml app/src/main/res/values/styles.xml)
           THREE=$(pick three.min.js three_min.js app/src/main/assets/three.min.js app/src/main/assets/three_min.js)
-          IDX=$(ls -S index.html app/src/main/assets/index.html 2>/dev/null | head -n1 || true)
-          if [ -z "$IDX" ]; then echo "ERROR: index.html not found" >&2; exit 1; fi
+          IDX=$(pick index.html app/src/main/assets/index.html)
 
           echo "--- index.html candidates (bytes) ---"
           wc -c index.html app/src/main/assets/index.html 2>/dev/null || true
           SIZE=$(wc -c < "$IDX")
           echo "Using $IDX ($SIZE bytes)"
           if [ "$SIZE" -lt 50000 ]; then
-            echo "ERROR: index.html is the placeholder or too small. Upload the real 122 KB index.html." >&2
+            echo "ERROR: index.html is the placeholder or too small. Upload your real index.html to the repo root." >&2
             exit 1
           fi
 
