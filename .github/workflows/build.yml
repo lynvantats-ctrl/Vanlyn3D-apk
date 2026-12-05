@@ -20,7 +20,15 @@ jobs:
             cp styles.xml proj/app/src/main/res/values/
             cp index.html proj/app/src/main/assets/
           fi
-          if [ -f three.min.js ]; then cp three.min.js proj/app/src/main/assets/; fi
+          if [ -f three.min.js ]; then cp three.min.js proj/app/src/main/assets/three.min.js; elif [ -f three_min.js ]; then cp three_min.js proj/app/src/main/assets/three.min.js; elif [ -f app/src/main/assets/three_min.js ]; then cp app/src/main/assets/three_min.js proj/app/src/main/assets/three.min.js; fi
+          ls -la proj/app/src/main/assets/
+          grep -q "android.permission.INTERNET" proj/app/src/main/AndroidManifest.xml || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' proj/app/src/main/AndroidManifest.xml
+          grep -n "INTERNET" proj/app/src/main/AndroidManifest.xml
+          echo "--- index.html candidates (bytes) ---"
+          wc -c index.html app/src/main/assets/index.html 2>/dev/null || true
+          BEST=$(ls -S index.html app/src/main/assets/index.html 2>/dev/null | head -1)
+          echo "Using largest: $BEST"
+          cp "$BEST" proj/app/src/main/assets/index.html
           SIZE=$(wc -c < proj/app/src/main/assets/index.html)
           echo "index.html size: $SIZE bytes"
           if [ "$SIZE" -lt 50000 ]; then echo "ERROR: index.html is the placeholder or too small. Upload the real 122 KB index.html."; exit 1; fi
