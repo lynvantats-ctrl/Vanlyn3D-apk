@@ -5,33 +5,57 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+
       - name: Assemble Android project
         run: |
-          ls -la
-          mkdir -p proj/app
-          if [ -f app/src/main/assets/index.html ]; then
-            echo "Using app/src folder"
-            cp -r app/src proj/app/
-          else
-            echo "Using flat files"
-            mkdir -p proj/app/src/main/java/com/vanlyn/modeling proj/app/src/main/assets proj/app/src/main/res/values
-            cp MainActivity.java proj/app/src/main/java/com/vanlyn/modeling/
-            cp AndroidManifest.xml proj/app/src/main/
-            cp styles.xml proj/app/src/main/res/values/
-            cp index.html proj/app/src/main/assets/
-          fi
-          if [ -f three.min.js ]; then cp three.min.js proj/app/src/main/assets/three.min.js; elif [ -f three_min.js ]; then cp three_min.js proj/app/src/main/assets/three.min.js; elif [ -f app/src/main/assets/three_min.js ]; then cp app/src/main/assets/three_min.js proj/app/src/main/assets/three.min.js; fi
-          ls -la proj/app/src/main/assets/
-          grep -q "android.permission.INTERNET" proj/app/src/main/AndroidManifest.xml || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' proj/app/src/main/AndroidManifest.xml
-          grep -n "INTERNET" proj/app/src/main/AndroidManifest.xml
+          set -euo pipefail
+          echo "--- repo root ---"; ls -la
+
+          pick() {
+            for f in "$@"; do
+              if [ -f "$f" ]; then echo "$f"; return 0; fi
+            done
+            echo "ERROR: file not found. Looked for: $*" >&2
+            return 1
+          }
+
+          MAIN=$(pick MainActivity.java app/src/main/java/com/vanlyn/modeling/MainActivity.java)
+          MANI=$(pick AndroidManifest.xml app/src/main/AndroidManifest.xml)
+          STYL=$(pick styles.xml app/src/main/res/values/styles.xml)
+          THREE=$(pick three.min.js three_min.js app/src/main/assets/three.min.js app/src/main/assets/three_min.js)
+          IDX=$(ls -S index.html app/src/main/assets/index.html 2>/dev/null | head -n1 || true)
+          if [ -z "$IDX" ]; then echo "ERROR: index.html not found" >&2; exit 1; fi
+
           echo "--- index.html candidates (bytes) ---"
           wc -c index.html app/src/main/assets/index.html 2>/dev/null || true
-          BEST=$(ls -S index.html app/src/main/assets/index.html 2>/dev/null | head -1)
-          echo "Using largest: $BEST"
-          cp "$BEST" proj/app/src/main/assets/index.html
-          SIZE=$(wc -c < proj/app/src/main/assets/index.html)
-          echo "index.html size: $SIZE bytes"
-          if [ "$SIZE" -lt 50000 ]; then echo "ERROR: index.html is the placeholder or too small. Upload the real 122 KB index.html."; exit 1; fi
+          SIZE=$(wc -c < "$IDX")
+          echo "Using $IDX ($SIZE bytes)"
+          if [ "$SIZE" -lt 50000 ]; then
+            echo "ERROR: index.html is the placeholder or too small. Upload the real 122 KB index.html." >&2
+            exit 1
+          fi
+
+          D=proj/app/src/main
+          mkdir -p $D/java/com/vanlyn/modeling $D/assets $D/res/values
+          cp "$MAIN"  $D/java/com/vanlyn/modeling/MainActivity.java
+          cp "$MANI"  $D/AndroidManifest.xml
+          cp "$STYL"  $D/res/values/styles.xml
+          cp "$IDX"   $D/assets/index.html
+          cp "$THREE" $D/assets/three.min.js
+
+          grep -q "android.permission.INTERNET" $D/AndroidManifest.xml || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/><application#' $D/AndroidManifest.xml
+
+          if [ -f ic_launcher.png ]; then
+            mkdir -p $D/res/mipmap-xxxhdpi
+            cp ic_launcher.png $D/res/mipmap-xxxhdpi/ic_launcher.png
+            grep -q "android:icon" $D/AndroidManifest.xml || \
+              sed -i 's#<application#<application android:icon="@mipmap/ic_launcher"#' $D/AndroidManifest.xml
+          fi
+
+          echo "--- manifest ---"; cat $D/AndroidManifest.xml
+          echo "--- assets ---"; ls -la $D/assets
+
           cat > proj/settings.gradle <<'E'
           pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
@@ -51,15 +75,23 @@ jobs:
             compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
           }
           E
+
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
+
       - name: Accept Android licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.7 }
+
       - name: Build
         working-directory: proj
         run: gradle assembleDebug --console=plain
+
       - uses: actions/upload-artifact@v4
-        with: { name: Vanlyn3D-apk, path: proj/app/build/outputs/apk/debug/app-debug.apk }
-        
+        with:
+          name: Vanlyn3D-apk
+          path: proj/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
