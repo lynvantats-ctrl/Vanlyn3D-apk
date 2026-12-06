@@ -1,9 +1,16 @@
 package com.vanlyn.modeling;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ContentProvider;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.database.Cursor;
+import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -13,11 +20,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 public class MainActivity extends Activity {
     private static final int REQ_SAVE = 1001;
     private static final int REQ_OPEN = 1002;
+    static final String SHARE_AUTH = "com.vanlyn.modeling.share";
 
     private WebView web;
     private byte[] pendingData;
@@ -85,6 +96,49 @@ public class MainActivity extends Activity {
             }
         }
 
+        // window.VanlynAndroid.shareFileMime(name, dataUrl, mime): opens the Android share sheet
+        @JavascriptInterface
+        public void shareFileMime(final String name, final String dataUrl, final String mime) {
+            try {
+                int comma = dataUrl.indexOf(',');
+                String meta = dataUrl.substring(0, comma);
+                String body = dataUrl.substring(comma + 1);
+                byte[] data = meta.contains(";base64")
+                        ? Base64.decode(body, Base64.DEFAULT)
+                        : Uri.decode(body).getBytes("UTF-8");
+
+                File dir = new File(getCacheDir(), "share");
+                if (!dir.exists()) dir.mkdirs();
+                long old = System.currentTimeMillis() - 60L * 60L * 1000L;
+                File[] prev = dir.listFiles();
+                if (prev != null) for (File f : prev) if (f.lastModified() < old) f.delete();
+
+                String safe = (name == null ? "Vanlyn3D-file" : name).replaceAll("[^A-Za-z0-9._-]", "_");
+                if (safe.isEmpty()) safe = "Vanlyn3D-file";
+                File file = new File(dir, safe);
+                try (FileOutputStream fo = new FileOutputStream(file)) {
+                    fo.write(data);
+                }
+                final Uri uri = Uri.parse("content://" + SHARE_AUTH + "/" + Uri.encode(safe));
+                final String type = (mime == null || mime.isEmpty()) ? "*/*" : mime;
+                runOnUiThread(() -> {
+                    try {
+                        Intent send = new Intent(Intent.ACTION_SEND);
+                        send.setType(type);
+                        send.putExtra(Intent.EXTRA_STREAM, uri);
+                        send.putExtra(Intent.EXTRA_SUBJECT, name);
+                        send.setClipData(ClipData.newRawUri(name, uri));
+                        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, "Share"));
+                    } catch (Exception e) {
+                        toast("Share failed: " + e.getMessage());
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> toast("Share failed: " + e.getMessage()));
+            }
+        }
+
         @JavascriptInterface
         public void saveFile(String name, String dataUrl) {
             saveFileMime(name, dataUrl, "application/octet-stream");
@@ -148,5 +202,63 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (web != null && web.canGoBack()) web.goBack();
         else super.onBackPressed();
+    }
+
+    // Serves files from cache/share so other apps can receive them through the share sheet.
+    public static class ShareProvider extends ContentProvider {
+        private File fileFor(Uri uri) {
+            String n = uri.getLastPathSegment();
+            if (n == null || getContext() == null) return null;
+            return new File(new File(getContext().getCacheDir(), "share"), new File(n).getName());
+        }
+
+        @Override
+        public boolean onCreate() {
+            return true;
+        }
+
+        @Override
+        public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+            File f = fileFor(uri);
+            if (f == null || !f.exists()) throw new FileNotFoundException(String.valueOf(uri));
+            return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
+        }
+
+        @Override
+        public Cursor query(Uri uri, String[] projection, String selection,
+                            String[] selectionArgs, String sortOrder) {
+            File f = fileFor(uri);
+            if (f == null || !f.exists()) return null;
+            String[] cols = projection != null ? projection
+                    : new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE};
+            Object[] row = new Object[cols.length];
+            for (int i = 0; i < cols.length; i++) {
+                if (OpenableColumns.DISPLAY_NAME.equals(cols[i])) row[i] = f.getName();
+                else if (OpenableColumns.SIZE.equals(cols[i])) row[i] = f.length();
+            }
+            MatrixCursor c = new MatrixCursor(cols, 1);
+            c.addRow(row);
+            return c;
+        }
+
+        @Override
+        public String getType(Uri uri) {
+            return "application/octet-stream";
+        }
+
+        @Override
+        public Uri insert(Uri uri, ContentValues values) {
+            return null;
+        }
+
+        @Override
+        public int delete(Uri uri, String selection, String[] selectionArgs) {
+            return 0;
+        }
+
+        @Override
+        public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
+            return 0;
+        }
     }
 }
