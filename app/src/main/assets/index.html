@@ -379,6 +379,27 @@ body.h-top #gizmo{top:12px!important}
 body.h-stat #add{bottom:0!important}
 body.h-stat #panel{bottom:env(safe-area-inset-bottom,0px)!important}
 #top .brand svg.mark{width:32px!important;height:35px!important;overflow:visible}
+.tnum{width:100%;min-width:0;font:inherit;font-size:11px;background:var(--pro-hov);color:var(--pro-fg);border:1px solid var(--pro-line);border-radius:4px;padding:2px 4px;text-align:right}
+.szbox{margin:0 0 6px}
+.szlab{font-size:10px;color:var(--pro-mut);text-transform:uppercase;letter-spacing:.06em;margin:0 0 3px}
+.szg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.szin{min-width:0;width:100%;height:28px;padding:0 4px;font:inherit;font-size:12px;border-radius:6px;border:1px solid var(--pro-line);background:var(--pro-hov);color:var(--pro-fg);text-align:center;box-shadow:none;-moz-appearance:textfield}
+.szin:focus{outline:2px solid var(--pro-acc);outline-offset:-1px}
+.szcell{display:flex;flex-direction:column;gap:2px;min-width:0}
+.szcell .szlab{margin:0}
+.szname{width:100%;text-align:left;height:30px;margin-bottom:2px}
+.pl{display:flex;flex-direction:column;gap:6px;box-sizing:border-box}
+.pl>.l1,.pl>.l2,.pl>.pa,.pl>.px{flex:none}
+.szbox{display:flex;flex-direction:column;gap:4px;margin:0;width:100%;box-sizing:border-box}
+.szbox .szlab{margin:0;line-height:1.2}
+.szbox .szname{display:block;width:100%;box-sizing:border-box;height:30px;margin:0;text-align:left}
+.szg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%;box-sizing:border-box}
+.szcell{display:flex;flex-direction:column;gap:3px;min-width:0}
+.szin{box-sizing:border-box;width:100%;height:30px}
+.szscale{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.szscale .szlab{margin:0}
+.szscale .szin{width:90px;height:28px}
+.szstep{width:72px;height:22px;display:inline-block;vertical-align:middle;font-size:11px;padding:0 4px}
 </style></head><body>
 <canvas id="cv"></canvas>
 <div class="bar" id="top"><div class="brand"><svg class="mark" viewBox="6 4 52 56" aria-hidden="true"><polygon points="32,6 56,20 32,34 8,20" fill="#8fbfff"/><polygon points="8,20 32,34 32,58 8,44" fill="#3b82f6"/><polygon points="56,20 32,34 32,58 56,44" fill="#6366f1"/><text x="32" y="39" text-anchor="middle" font-size="19" font-weight="800" fill="#fff" stroke="#1e3a8a" stroke-width=".7" paint-order="stroke" font-family="system-ui,Arial,sans-serif" textLength="46" lengthAdjust="spacingAndGlyphs">Edz²³</text></svg>Vanlyn3D modeling</div><span><button id="save">Save</button> <button id="open">Open</button> <button id="views">Views</button> <button id="autov" class="on">Auto</button> <button id="undo">↶</button> <button id="redo">↷</button> <button id="bItems">Items</button> <button id="bHist">History</button> <button id="tTools" class="on">Tools</button> <button id="tPad" class="on">Pad</button> <button id="snap" class="on">Snap</button> <button id="clr">Clear</button></span></div>
@@ -401,15 +422,15 @@ body.h-stat #panel{bottom:env(safe-area-inset-bottom,0px)!important}
 <div id="side"></div>
 <div id="panel">
  <div class="ph"><span id="pname">Properties</span><small>Properties</small></div>
- <div class="row"><span>Width</span><input type="range" id="sx" min=".2" max="6" step=".1"><output></output></div>
- <div class="row"><span>Height</span><input type="range" id="sy" min=".2" max="6" step=".1"><output></output></div>
- <div class="row"><span>Depth</span><input type="range" id="sz" min=".2" max="6" step=".1"><output></output></div>
- <div class="row"><span>Rot X</span><input type="range" id="rx" min="0" max="360" step="5"><output></output></div>
- <div class="row"><span>Rot Y</span><input type="range" id="ry" min="0" max="360" step="5"><output></output></div>
- <div class="row"><span>Rot Z</span><input type="range" id="rz" min="0" max="360" step="5"><output></output></div>
- <div class="row"><span>Pos X</span><input type="range" id="px" min="-10" max="10" step=".01"><output></output></div>
- <div class="row"><span>Pos Z</span><input type="range" id="pz" min="-10" max="10" step=".01"><output></output></div>
- <div class="row"><span>Lift</span><input type="range" id="py" min="-2" max="8" step=".1"><output></output></div>
+ <div class="row"><span>Width</span><input type="range" id="sx" min=".2" max="6" step=".1"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Height</span><input type="range" id="sy" min=".2" max="6" step=".1"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Depth</span><input type="range" id="sz" min=".2" max="6" step=".1"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Rot X</span><input type="range" id="rx" min="0" max="360" step="5"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Rot Y</span><input type="range" id="ry" min="0" max="360" step="5"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Rot Z</span><input type="range" id="rz" min="0" max="360" step="5"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Pos X</span><input type="range" id="px" min="-10" max="10" step=".01"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Pos Z</span><input type="range" id="pz" min="-10" max="10" step=".01"><input class="tnum" type="number" step="0.01"></div>
+ <div class="row"><span>Lift</span><input type="range" id="py" min="-2" max="8" step=".1"><input class="tnum" type="number" step="0.01"></div>
  <div class="acts"><input type="color" id="col"><button id="dup">Clone</button><button id="multi">Multi</button><button id="comb">Combine</button><button id="mrg">Merge</button><button id="del">Delete</button></div>
 </div>
 <div class="bar" id="add">
@@ -457,6 +478,7 @@ function merge(l){const p=[],n=[];l.forEach(g=>{g=g.index?g.toNonIndexed():g;for
 const COL=['#4f8cff','#ff8a4f','#3fc58b','#c26bff','#ffc83d'];
 let objs=[],sel=null,n=0,snap=true;
 const EC=new THREE.Color(0x2f80ff);
+function newLy(nm){const id='L'+(++lyN);layers.push({id,name:nm,vis:true,op:1,lock:false,bl:'Normal'});return id}
 function add(k,src){
  const m=new THREE.Mesh(G[k](),new THREE.MeshStandardMaterial({color:src?src.material.color.clone():COL[n%5],roughness:.4,metalness:.35,side:THREE.DoubleSide}));
  m.userData.k=k;m.castShadow=true;m.receiveShadow=true;
@@ -464,7 +486,7 @@ function add(k,src){
  m.add(e);m.userData.e=e;
  if(src){m.position.copy(src.position).add(new THREE.Vector3(.6,0,.6));m.scale.copy(src.scale);m.rotation.copy(src.rotation)}
  else{m.position.set((n%4-1.5)*1.2,.5,Math.floor(n/4)%3*1.2-1);}
- n++;S.add(m);objs.push(m);m.userData.ly=actLy;if(secOn){m.material.clippingPlanes=[SP];m.userData.e.material.clippingPlanes=[SP]}if(!busy)m.userData.name=src?src.userData.name+' copy':LBL[k]+' '+(cnt[k]=(cnt[k]||0)+1);select(m);if(!busy)commit((src?'Duplicate ':'Add ')+LBL[k]);
+ n++;S.add(m);objs.push(m);m.userData.ly=actLy;if(secOn){m.material.clippingPlanes=[SP];m.userData.e.material.clippingPlanes=[SP]}if(!busy)m.userData.name=src?src.userData.name+' copy':LBL[k]+' '+(cnt[k]=(cnt[k]||0)+1);if(!busy){m.userData.ly=newLy(m.userData.name);actLy=m.userData.ly;renderLay()}select(m);if(!busy)commit((src?'Duplicate ':'Add ')+LBL[k]);
 }
 function select(o){
  if(sel){sel.userData.e.material.color.set(0);sel.userData.e.material.opacity=.35}
@@ -478,17 +500,22 @@ function select(o){
 const F={sx:v=>sel.scale.x=v,sy:v=>sel.scale.y=v,sz:v=>sel.scale.z=v,px:v=>sel.position.x=v,pz:v=>sel.position.z=v,rx:v=>sel.rotation.x=v*Math.PI/180,ry:v=>sel.rotation.y=v*Math.PI/180,rz:v=>sel.rotation.z=v*Math.PI/180,py:v=>sel.position.y=v};
 function sync(){$('pname').textContent=sel.userData.name||'Object';
  const v={sx:sel.scale.x,sy:sel.scale.y,sz:sel.scale.z,px:sel.position.x,pz:sel.position.z,rx:(sel.rotation.x*180/Math.PI+360)%360,ry:(sel.rotation.y*180/Math.PI+360)%360,rz:(sel.rotation.z*180/Math.PI+360)%360,py:sel.position.y};
- for(const id in v){const r=$(id);r.value=v[id];r.nextElementSibling.textContent=(+v[id]).toFixed(2)}
+ for(const id in v){const r=$(id);r.value=v[id];r.closest('.row').querySelector('.tnum').value=(+v[id]).toFixed(2)}
  $('col').value='#'+sel.material.color.getHexString();
 }
-for(const id in F)$(id).addEventListener('input',e=>{if(!sel)return;F[id](+e.target.value);e.target.nextElementSibling.textContent=(+e.target.value).toFixed(2)});
+for(const id in F)$(id).addEventListener('input',e=>{if(!sel)return;F[id](+e.target.value);e.target.closest('.row').querySelector('.tnum').value=(+e.target.value).toFixed(2)});
+const CL={sx:'Resize',sy:'Resize',sz:'Resize',px:'Move',pz:'Move',rx:'Rotate',ry:'Rotate',rz:'Rotate',py:'Lift'};
+document.querySelectorAll('#panel input.tnum').forEach(nb=>{const id=nb.closest('.row').querySelector('input[type=range]').id;
+ nb.addEventListener('change',()=>{if(!sel)return;const v=parseFloat(nb.value);if(isNaN(v))return;$(id).value=v;F[id](v);sync();commit(CL[id]+' '+sel.userData.name)});
+ nb.addEventListener('keydown',e=>{if(e.key==='Enter')nb.blur()});
+});
 $('col').addEventListener('input',e=>sel&&sel.material.color.set(e.target.value));
 $('col').addEventListener('change',()=>sel&&commit('Color '+sel.userData.name));
 for(const id in F)$(id).addEventListener('change',()=>sel&&commit({sx:'Resize',sy:'Resize',sz:'Resize',px:'Move',pz:'Move',rx:'Rotate',ry:'Rotate',rz:'Rotate',py:'Lift'}[id]+' '+sel.userData.name));
 document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const k=b.dataset.k;if(VAR[k])pick(b,k);else{closePick();add(k)}});
 $('dup').onclick=()=>sel&&add(sel.userData.k,sel);
-$('del').onclick=()=>{if(!sel)return;const nm=sel.userData.name;S.remove(sel);objs=objs.filter(o=>o!==sel);select(null);commit('Delete '+nm)};
-$('clr').onclick=()=>{objs.forEach(o=>S.remove(o));objs=[];n=0;select(null);commit('Clear all')};
+$('del').onclick=()=>{if(!sel)return;const nm=sel.userData.name,dl=sel.userData.ly;S.remove(sel);objs=objs.filter(o=>o!==sel);layers=layers.filter(l=>l.id!==dl||l.id==='L1'||objs.some(o=>o.userData.ly===dl));if(!layers.some(l=>l.id===actLy))actLy=layers[0].id;select(null);commit('Delete '+nm)};
+$('clr').onclick=()=>{objs.forEach(o=>S.remove(o));objs=[];n=0;layers=[layers[0]];actLy=layers[0].id;select(null);commit('Clear all')};
 $('snap').onclick=e=>{snap=!snap;e.target.classList.toggle('on',snap)};
 // ---- History (undo/redo) + Items Manager ----
 let busy=0,moved=0,hist=[],hi=-1,mode=null;const cnt={};
@@ -543,10 +570,14 @@ function bake(L,label){if(L.length<2)return;
  const g=merge(L.map(o=>{o.updateMatrix();return o.geometry.clone().applyMatrix4(o.matrix)}));
  g.computeBoundingBox();const c=new THREE.Vector3();g.boundingBox.getCenter(c);g.translate(-c.x,-c.y,-c.z);
  const col=L[0].material.color.getHex(),key='c'+(++cid);G[key]=()=>g.clone();LBL[key]='Combined';
- L.forEach(o=>S.remove(o));objs=objs.filter(o=>!L.includes(o));group.clear();multi=false;$('multi').classList.remove('on');
- busy=1;add(key);busy=0;const m=objs[objs.length-1];m.position.copy(c);m.material.color.setHex(col);m.userData.name=label+' '+cid;select(m);commit(label)}
+ const srcLy=L.map(o=>o.userData.ly);
+L.forEach(o=>S.remove(o));objs=objs.filter(o=>!L.includes(o));group.clear();multi=false;$('multi').classList.remove('on');
+busy=1;add(key);busy=0;const m=objs[objs.length-1];m.position.copy(c);m.material.color.setHex(col);m.userData.name=label+' '+cid;
+m.userData.ly=newLy(m.userData.name);actLy=m.userData.ly;
+layers=layers.filter(l=>!srcLy.includes(l.id)||objs.some(o=>o.userData.ly===l.id));
+select(m);commit(label)}
 $('comb').onclick=()=>bake(objs.filter(o=>group.has(o)&&o.visible),'Combine');
-$('mrg').onclick=()=>bake(objs.filter(o=>o.visible),'Merge');
+$('mrg').onclick=()=>toast('Hold a shape, then tap another shape to merge');
 // ---- Save / Open project (browser storage) ----
 const PKEY='vanlyn3d-project';
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,1700)}
@@ -991,14 +1022,15 @@ function size(){fitView()}
 addEventListener('resize',size);size();
 // pointers
 const P=new Map(),ray=new THREE.Raycaster(),pl=new THREE.Plane(),off=new THREE.Vector3(),hit=new THREE.Vector3();
-let drag=null,pd=0,pc=null;
+let drag=null,pd=0,pc=null,mSrc=null,mT=0;
+cv.addEventListener('pointerup',()=>clearTimeout(mT));cv.addEventListener('pointercancel',()=>clearTimeout(mT));
 const ndc=e=>{const r=cv.getBoundingClientRect();return new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1)};
 cv.addEventListener('pointerdown',e=>{
  cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(P.size===1){
   ray.setFromCamera(ndc(e),C);const h=ray.intersectObjects(objs.filter(o=>o.visible&&!lyLocked(o)))[0];
-  if(h&&!meas){if(multi)(group.has(h.object)?group.delete(h.object):group.add(h.object));select(h.object);drag=h.object;pl.set(new THREE.Vector3(0,1,0),-drag.position.y);ray.ray.intersectPlane(pl,hit);off.copy(drag.position).sub(hit)}
-  else{if(!multi&&!meas)select(null);drag=null}
+  if(h&&!meas){if(mSrc&&h.object!==mSrc&&!multi){const a=mSrc;mSrc=null;clearTimeout(mT);drag=null;bake([a,h.object].filter(o=>objs.includes(o)&&o.visible),'Merge');return}clearTimeout(mT);if(!multi)mT=setTimeout(()=>{if(drag===h.object&&!moved){mSrc=h.object;toast('Tap the second shape to merge')}},450);if(multi)(group.has(h.object)?group.delete(h.object):group.add(h.object));select(h.object);drag=h.object;pl.set(new THREE.Vector3(0,1,0),-drag.position.y);ray.ray.intersectPlane(pl,hit);off.copy(drag.position).sub(hit)}
+  else{mSrc=null;if(!multi&&!meas)select(null);drag=null}
  }else{drag=null;const[a,b]=[...P.values()];pd=Math.hypot(a.x-b.x,a.y-b.y);pc={x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
 });
 cv.addEventListener('pointermove',e=>{
@@ -2259,7 +2291,40 @@ function openEd(k){
  l.append(l1,l2,pa,px);upd();
  const r=document.createElement('div');r.className='pr';
  r.append(bt('ok','✓',()=>finish(true)),bt('no','✕',()=>finish(false)));
- edit.append(l,r);edit.classList.add('open');dock.classList.add('editing');
+ const szBox=document.createElement('div');
+ if(k==='size'){
+  szBox.className='szbox';szBox.innerHTML='<div class="szlab">Pangalan</div><input class="szin szname" type="text" placeholder="Hal. Base Plate">'+'<div class="szlab" style="margin-top:6px">Sukat</div>';const szG=document.createElement('div');szG.className='szg';szBox.appendChild(szG);
+  const nmIn=szBox.querySelector('.szname');
+  nmIn.onchange=()=>{if(!sel)return;const t=nmIn.value.trim();if(!t){nmIn.value=sel.userData.name||'';return}if(t!==sel.userData.name){sel.userData.name=t;sync();renderSide();commit('Rename '+t)}};
+  nmIn.onkeydown=e=>{if(e.key==='Enter')nmIn.blur()};
+  [[0,'Length'],[2,'Width'],[1,'Height']].forEach(([i,ax])=>{
+   const w=document.createElement('input');w.type='number';w.step='any';w.min='0';w.placeholder='0';w.title=ax+' (cm)';w.dataset.ax=i;
+   w.className='szin';
+   w.onchange=()=>{const v=+w.value;if(v>0)setAxisSize(i,v,.01);else refreshSz()};
+   w.onkeydown=e=>{if(e.key==='Enter')w.blur()};
+   const cell=document.createElement('div');cell.className='szcell';const cl=document.createElement('div');cl.className='szlab';cl.textContent=ax+' (cm)';cell.append(cl,w);szG.appendChild(cell);
+  });
+  const refreshSz=()=>{if(ed!=='size'||!sel){clearInterval(szT);return}
+   if(nmIn&&document.activeElement!==nmIn)nmIn.value=sel.userData.name||'';
+   [0,1,2].forEach(i=>{const w=szBox.querySelector('[data-ax="'+i+'"]');if(w&&document.activeElement!==w)w.value=(dimsOf(sel)[i]*100).toFixed(1)})};
+  const szT=setInterval(refreshSz,200);refreshSz();
+ }
+ if(k==='size'){
+  // typeable "resize by" step
+  const ri=document.createElement('input');ri.type='number';ri.step='any';ri.min='0';ri.className='szin szstep';ri.value=stepOf[k];
+  ri.onchange=()=>{const v=+ri.value;if(v>0){stepOf[k]=v;rg.value=v}else ri.value=stepOf[k]};
+  ri.onkeydown=e=>{if(e.key==='Enter')ri.blur()};
+  l1.textContent=c.t+' : ';l1.appendChild(ri);
+  rg.oninput=()=>{stepOf[k]=+rg.value;ri.value=stepOf[k]};
+  // typeable overall scale (%)
+  const sc=document.createElement('div');sc.className='szscale';
+  const scl=document.createElement('span');scl.className='szlab';scl.textContent='Skala lahat (%)';
+  const sp=document.createElement('input');sp.type='number';sp.step='any';sp.min='1';sp.value='100';sp.className='szin szpct';
+  sp.onchange=()=>{const v=+sp.value;if(sel&&v>0){sel.scale.multiplyScalar(v/100);sync();commit('Scale '+sel.userData.name)}sp.value='100'};
+  sp.onkeydown=e=>{if(e.key==='Enter')sp.blur()};
+  sc.append(scl,sp);szBox.appendChild(sc);
+}
+if(k==='size')l.prepend(szBox);edit.append(l,r);edit.classList.add('open');dock.classList.add('editing');
 }
 function finish(ok){
  if(!ed)return;const k=ed;ed=null;clearTimeout(rep);clearInterval(timer);
