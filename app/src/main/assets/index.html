@@ -1460,7 +1460,8 @@ async function saveProjectFile(){
  a.href=URL.createObjectURL(blob);a.download=name;
  document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),5000);
- toast('Saved: '+name+' (check Downloads)');
+ const inFrame=window.top!==window;
+ toast(inFrame?'Hindi ma-save sa preview. Buksan ang app sa sariling tab o browser.':'Saved: '+name+' (check Downloads)');
 }
 function openFile(){
  const inp=document.createElement('input');inp.type='file';inp.accept='.json,application/json';
